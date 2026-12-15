@@ -1,0 +1,140 @@
+package com.supplicaste.guitarchords.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.supplicaste.guitarchords.platform.openInBrowser
+import com.supplicaste.guitarchords.platform.platformLabel
+import com.supplicaste.guitarchords.ui.AppState
+import com.supplicaste.guitarchords.ui.components.SectionCard
+import com.supplicaste.guitarchords.util.plural
+
+@Composable
+fun SettingsScreen(state: AppState) {
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            Text(
+                text = "Ajustes",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "Preferencias y datos de la app.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        item {
+            SectionCard(title = "Apariencia") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Tema oscuro", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            text = "Cambia los colores para tocar de noche.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = state.darkTheme, onCheckedChange = state::setDarkTheme)
+                }
+            }
+        }
+
+        item {
+            SectionCard(title = "Historial") {
+                Text(
+                    text = plural(state.historyCount(), "canción pedida", "canciones pedidas") +
+                        " desde que instalaste la app.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = "El historial alimenta el resumen mensual. Tus canciones guardadas no se tocan.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = { confirmDelete = true }) {
+                    Text("Borrar historial", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+
+        item {
+            SectionCard(title = "Fuente de los acordes") {
+                Text(
+                    text = "Los acordes, la letra y las versiones vienen de free-chords.com, " +
+                        "una biblioteca gratuita mantenida por la comunidad.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(onClick = { openInBrowser("https://www.free-chords.com") }) {
+                    Text("Abrir free-chords.com")
+                }
+            }
+        }
+
+        item {
+            SectionCard(title = "Acerca de") {
+                Text("GuitarChords 1.0.0", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    text = platformLabel(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "Sin cuentas, sin anuncios y sin subir tus datos a ningún sitio. " +
+                        "Todo lo que guardas se queda en este dispositivo.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        item { Spacer(Modifier.size(24.dp)) }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Borrar historial") },
+            text = { Text("Se borrarán las canciones registradas para el resumen mensual. No se pueden recuperar.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.deleteHistory()
+                    confirmDelete = false
+                }) { Text("Borrar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") }
+            },
+        )
+    }
+}

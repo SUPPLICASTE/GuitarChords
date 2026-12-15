@@ -1,0 +1,14 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+composeApp/build
+
+# La clave de firma y las contraseñas nunca se suben al repositorio.
+*.keystore

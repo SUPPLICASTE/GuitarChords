@@ -1,0 +1,115 @@
+# GuitarChords
+
+Acordes y punteos de guitarra para cualquier canción, en Android y Windows. Escribe el
+nombre de una canción o pega un enlace de YouTube/Spotify y la app te dice **qué acordes
+tocar**, si necesitas **cejilla**, en qué **tonalidad** está y con qué **afinación**.
+
+Sin cuentas, sin anuncios y sin subir tus datos a ningún sitio.
+
+## Funciones
+
+- **Buscar**: por nombre («Wonderwall Oasis») o pegando un enlace de YouTube o Spotify.
+  La app convierte el enlace en una búsqueda limpia y elige una versión de acordes.
+- **Acordes**: tonalidad estimada, **cejilla recomendada** con la tonalidad resultante,
+  **afinación** aconsejada (estándar, Drop D o Eb), acordes transpuestos, diagramas de
+  cada acorde y ritmos de rasgueo sugeridos.
+- **Punteo**: patrones de arpegio (básico, descendente, Travis, vals) dibujados en
+  tablatura sobre los acordes de la canción, más un enlace a la tablatura completa.
+- **Guardadas**: todas las canciones que guardes, con su tonalidad y su cejilla. Se
+  pueden abrir al instante o eliminar.
+- **Resumen mensual**: cuántas canciones pediste cada mes, artistas distintos, días
+  activos, la canción más pedida y las guardadas nuevas. Aviso al abrir la app cuando
+  cambia el mes.
+- **Ajustes**: tema claro u oscuro, borrar historial y fuente de los acordes.
+
+Todo se guarda en el propio dispositivo en un archivo JSON; no hay servidor propio.
+
+## Fuente de los acordes
+
+Los acordes, la letra y las versiones vienen de la API pública y gratuita de
+[free-chords.com](https://www.free-chords.com). La app pide cada canción cuando la
+abres, no descarga el catálogo, y enlaza siempre a la página original.
+
+El **punteo** son patrones de arpegio sobre los acordes de la canción: es una ayuda para
+acompañar con los dedos, no la transcripción exacta del riff. Para el riff exacto, la app
+ofrece el enlace a la tablatura de la fuente.
+
+## Cómo se calcula
+
+- **Tonalidad**: se prueban las 24 tonalidades y se puntúa el encaje de los acordes en la
+  escala, con peso para el acorde de tónica.
+- **Cejilla**: se prueban los trastes 0 a 7, se transpone la canción y se elige el traste
+  con menos cejillas y acordes más cómodos.
+- **Afinación**: estándar por defecto; Drop D cuando la canción está en Re y Eb si la
+  cejilla queda muy alta.
+- **Diagramas**: biblioteca de formas abiertas más formas móviles con cejilla, así que
+  casi cualquier acorde tiene diagrama.
+
+## Estructura
+
+```
+composeApp/src/
+├── commonMain/kotlin/com/supplicaste/guitarchords/
+│   ├── App.kt                 # Navegación y estructura
+│   ├── data/
+│   │   ├── ChordsApi.kt       # API de free-chords y enlaces de YouTube/Spotify
+│   │   └── SongStore.kt       # Guardadas, historial, resumen mensual (JSON)
+│   ├── music/
+│   │   ├── Chords.kt          # Nombres, calidades y transposición
+│   │   ├── ChordShapes.kt     # Formas de acorde y cejillas
+│   │   ├── SongAnalysis.kt    # Tonalidad, cejilla y afinación
+│   │   ├── Picking.kt         # Patrones de punteo y tablatura
+│   │   └── Sheet.kt           # Hoja de acordes y plan de la canción
+│   ├── ui/
+│   │   ├── AppState.kt
+│   │   ├── components/        # Diagramas y tarjetas
+│   │   ├── screens/           # Buscar, canción, guardadas, resumen, ajustes
+│   │   └── theme/
+│   ├── util/CivilDate.kt      # Fechas sin dependencias externas
+│   └── platform/              # Enlaces, carpeta de datos, hora
+├── androidMain/               # MainActivity y recursos
+├── desktopMain/               # Ventana de Windows
+└── commonTest/                # Tests de la lógica musical y de datos
+```
+
+## Compilar
+
+Requisitos: JDK 17 y Android SDK 36.
+
+```powershell
+# Tests de la lógica
+.\gradlew.bat :composeApp:desktopTest
+
+# APK de depuración
+.\gradlew.bat :composeApp:assembleDebug
+
+# APK de release (firmada si hay local.properties)
+.\gradlew.bat :composeApp:assembleRelease
+
+# App de Windows (carpeta portable con GuitarChords.exe)
+.\gradlew.bat :composeApp:createDistributable
+```
+
+La versión de Windows queda en
+`composeApp\build\compose\binaries\main\app\GuitarChords\` y el APK en
+`composeApp\build\outputs\apk\`.
+
+### Si la carpeta del proyecto tiene tildes
+
+`jlink` (JDK 17) lee su archivo de argumentos con la codificación de Windows y rompe las
+rutas con tildes, así que `createDistributable` falla con «directory doesn't exist». Los
+tests y las APK funcionan igual; solo afecta al paquete de Windows. Solución: compilar
+desde una unidad mapeada sin tildes.
+
+```powershell
+subst P: "C:\Users\CARLOS ERNESTO\Desktop\PROGRAMACIÓN"
+cd P:\REPOSITORIOS\GuitarChords
+.\gradlew.bat :composeApp:createDistributable
+cd C:\
+subst P: /D
+```
+
+## Versión
+
+1.0.0 — primera versión con búsqueda, acordes, cejilla, afinación, punteo, guardadas y
+resumen mensual.
