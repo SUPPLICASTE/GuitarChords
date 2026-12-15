@@ -25,12 +25,15 @@ Memoria del proyecto para cualquier chat de OpenCode abierto en
 .\gradlew.bat :composeApp:assembleDebug
 .\gradlew.bat :composeApp:assembleRelease
 .\gradlew.bat :composeApp:createDistributable
+.\gradlew.bat :composeApp:packageReleaseExe
 ```
 
-- JDK 17, Android SDK 36, build-tools 36.0.0, Gradle 8.14.8.
+- JDK 17, Android SDK 36, build-tools 36.0.0, Gradle 8.14.8, WiX Toolset 3.14 (solo para `packageReleaseExe`).
 - APK: `composeApp\build\outputs\apk\release\`.
 - Windows: `composeApp\build\compose\binaries\main\app\GuitarChords\`.
+- Instalador EXE: `composeApp\build\compose\binaries\main-release\exe\GuitarChords-X.Y.Z.exe`.
 - Copias finales: `.APK\GuitarChords-vX.Y.Z.apk` y `.EXE\GuitarChords-windows.zip`.
+- CI: `.github/workflows/build.yml` compila y publica todo en cada push a `main` o tag `v*`.
 
 ### Aviso: ruta con tildes
 

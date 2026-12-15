@@ -142,7 +142,7 @@ compose.desktop {
         mainClass = "com.supplicaste.guitarchords.MainKt"
 
         nativeDistributions {
-            targetFormats(TargetFormat.AppImage)
+            targetFormats(TargetFormat.AppImage, TargetFormat.Exe)
             packageName = "GuitarChords"
             packageVersion = "1.0.0"
             description = "Acordes y punteos de guitarra para tus canciones."
@@ -154,6 +154,7 @@ compose.desktop {
                 shortcut = true
                 perUserInstall = true
                 dirChooser = false
+                upgradeUuid = "2A4166D5-1EAA-4EFA-8064-DA78644A1473"
             }
         }
     }

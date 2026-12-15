@@ -88,11 +88,18 @@ Requisitos: JDK 17 y Android SDK 36.
 
 # App de Windows (carpeta portable con GuitarChords.exe)
 .\gradlew.bat :composeApp:createDistributable
+
+# Instalador EXE de Windows (requiere WiX Toolset 3.14 en el PATH)
+.\gradlew.bat :composeApp:packageReleaseExe
 ```
 
 La versión de Windows queda en
-`composeApp\build\compose\binaries\main\app\GuitarChords\` y el APK en
+`composeApp\build\compose\binaries\main\app\GuitarChords\`, el instalador en
+`composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.0.0.exe` y el APK en
 `composeApp\build\outputs\apk\`.
+
+El flujo de GitHub Actions (`.github/workflows/build.yml`) ejecuta todos estos pasos
+(tests, APK, instalador EXE, ZIP y artefactos) en cada push a `main` o tag `v*`.
 
 ### Si la carpeta del proyecto tiene tildes
 
