@@ -1,5 +1,6 @@
 package com.supplicaste.guitarchords.data
 
+import com.supplicaste.guitarchords.music.Instrument
 import com.supplicaste.guitarchords.platform.nowMillis
 import com.supplicaste.guitarchords.platform.storageDir
 import com.supplicaste.guitarchords.platform.utcOffsetMinutes
@@ -32,6 +33,8 @@ data class SearchLogEntry(
     val artist: String,
     val at: Long,
     val saved: Boolean = false,
+    val tabId: Long = 0,
+    val url: String = "",
 )
 
 @Serializable
@@ -40,6 +43,7 @@ data class StoreData(
     val log: List<SearchLogEntry> = emptyList(),
     val lastRecapSeen: String = "",
     val darkTheme: Boolean = false,
+    val instrument: Instrument = Instrument.GUITAR,
 )
 
 /** Guarda los datos en un JSON dentro de la carpeta privada de la app. */
@@ -72,6 +76,48 @@ class SongStore(directory: String = storageDir()) {
     }
 }
 
+/** Clave normalizada para no contar dos veces la misma canción. */
+fun songKey(title: String, artist: String): String =
+    title.trim().lowercase().replace(Regex("\\s+"), " ") + "|" +
+        artist.trim().lowercase().replace(Regex("\\s+"), " ")
+
+private fun logKey(entry: SearchLogEntry): String {
+    val key = songKey(entry.title, entry.artist)
+    return if (key == "|" && entry.tabId > 0) "tab:${entry.tabId}" else key
+}
+
+data class HistorySong(
+    val title: String,
+    val artist: String,
+    val at: Long,
+    val tabId: Long,
+    val url: String,
+    val saved: Boolean,
+)
+
+/** Historial sin repetidos: cada canción aparece solo una vez, la última vez que se abrió. */
+fun buildHistory(data: StoreData): List<HistorySong> {
+    val seen = mutableSetOf<String>()
+    return data.log
+        .sortedByDescending { it.at }
+        .mapNotNull { entry ->
+            if (!seen.add(logKey(entry))) {
+                null
+            } else {
+                HistorySong(
+                    title = entry.title.trim(),
+                    artist = entry.artist.trim(),
+                    at = entry.at,
+                    tabId = entry.tabId,
+                    url = entry.url,
+                    saved = entry.saved,
+                )
+            }
+        }
+}
+
+fun distinctHistoryCount(data: StoreData): Int = buildHistory(data).size
+
 data class RecapSong(val title: String, val artist: String, val times: Int)
 
 data class MonthlyRecap(
@@ -93,8 +139,8 @@ data class MonthlyRecap(
 fun buildRecap(data: StoreData, monthKey: String, offsetMinutes: Int): MonthlyRecap {
     val monthEntries = data.log.filter { monthKeyFromMillis(it.at, offsetMinutes) == monthKey }
     val grouped = monthEntries
-        .groupBy { it.title.trim().lowercase() to it.artist.trim().lowercase() }
-        .map { (key, entries) ->
+        .groupBy { logKey(it) }
+        .map { (_, entries) ->
             RecapSong(
                 title = entries.last().title,
                 artist = entries.last().artist,
@@ -112,7 +158,8 @@ fun buildRecap(data: StoreData, monthKey: String, offsetMinutes: Int): MonthlyRe
 
     return MonthlyRecap(
         monthKey = monthKey,
-        totalRequests = monthEntries.size,
+        // Cada canción cuenta una sola vez, aunque se haya pedido varias veces.
+        totalRequests = grouped.size,
         distinctSongs = grouped.size,
         distinctArtists = grouped.map { it.artist.lowercase() }.filter { it.isNotBlank() }.toSet().size,
         activeDays = days.size,

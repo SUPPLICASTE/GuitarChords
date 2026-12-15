@@ -1,26 +1,33 @@
 # GuitarChords
 
-Acordes y punteos de guitarra para cualquier canción, en Android y Windows. Escribe el
-nombre de una canción o pega un enlace de YouTube/Spotify y la app te dice **qué acordes
-tocar**, si necesitas **cejilla**, en qué **tonalidad** está y con qué **afinación**.
+Acordes y punteos para cualquier canción, en Android y Windows. Escribe el nombre de una
+canción o pega un enlace de YouTube/Spotify y la app te dice **qué acordes tocar**, si
+necesitas **cejilla**, en qué **tonalidad** está y con qué **afinación**, adaptado a tu
+**guitarra o ukelele**.
 
 Sin cuentas, sin anuncios y sin subir tus datos a ningún sitio.
 
 ## Funciones
 
-- **Buscar**: por nombre («Wonderwall Oasis») o pegando un enlace de YouTube o Spotify.
-  La app convierte el enlace en una búsqueda limpia y elige una versión de acordes.
+- **Buscar**: por nombre («Wonderwall Oasis») o pegando un enlace de YouTube (normal,
+  `youtu.be`, Shorts, directos, YouTube Music) o Spotify, aunque venga dentro del texto
+  compartido. La app limpia el título, busca varias combinaciones y elige una versión de
+  acordes.
+- **Instrumento**: guitarra (6 cuerdas) o ukelele (GCEA). Acordes, diagramas, cejilla,
+  afinación y patrones de punteo se adaptan al instrumento elegido.
 - **Acordes**: tonalidad estimada, **cejilla recomendada** con la tonalidad resultante,
   **afinación** aconsejada (estándar, Drop D o Eb), acordes transpuestos, diagramas de
   cada acorde y ritmos de rasgueo sugeridos.
 - **Punteo**: patrones de arpegio (básico, descendente, Travis, vals) dibujados en
   tablatura sobre los acordes de la canción, más un enlace a la tablatura completa.
+- **Historial**: canciones abiertas sin repetidos; si una canción se busca varias veces,
+  cuenta y aparece una sola vez. En la búsqueda también salen las últimas canciones.
 - **Guardadas**: todas las canciones que guardes, con su tonalidad y su cejilla. Se
   pueden abrir al instante o eliminar.
-- **Resumen mensual**: cuántas canciones pediste cada mes, artistas distintos, días
-  activos, la canción más pedida y las guardadas nuevas. Aviso al abrir la app cuando
-  cambia el mes.
-- **Ajustes**: tema claro u oscuro, borrar historial y fuente de los acordes.
+- **Resumen mensual**: cuántas canciones distintas pediste cada mes, artistas distintos,
+  días activos, la canción más pedida y las guardadas nuevas. Aviso al abrir la app
+  cuando cambia el mes.
+- **Ajustes**: instrumento, tema claro u oscuro, borrar historial y fuente de los acordes.
 
 Todo se guarda en el propio dispositivo en un archivo JSON; no hay servidor propio.
 
@@ -52,11 +59,13 @@ composeApp/src/
 ├── commonMain/kotlin/com/supplicaste/guitarchords/
 │   ├── App.kt                 # Navegación y estructura
 │   ├── data/
-│   │   ├── ChordsApi.kt       # API de free-chords y enlaces de YouTube/Spotify
-│   │   └── SongStore.kt       # Guardadas, historial, resumen mensual (JSON)
+│   │   ├── ChordsApi.kt       # API de free-chords y metadatos oEmbed
+│   │   ├── MediaLinks.kt      # Enlaces de YouTube/Spotify y limpieza de títulos
+│   │   └── SongStore.kt       # Guardadas, historial único, resumen mensual (JSON)
 │   ├── music/
+│   │   ├── Instrument.kt      # Guitarra y ukelele: cuerdas y afinación
 │   │   ├── Chords.kt          # Nombres, calidades y transposición
-│   │   ├── ChordShapes.kt     # Formas de acorde y cejillas
+│   │   ├── ChordShapes.kt     # Formas de acorde y cejillas por instrumento
 │   │   ├── SongAnalysis.kt    # Tonalidad, cejilla y afinación
 │   │   ├── Picking.kt         # Patrones de punteo y tablatura
 │   │   └── Sheet.kt           # Hoja de acordes y plan de la canción
@@ -95,7 +104,7 @@ Requisitos: JDK 17 y Android SDK 36.
 
 La versión de Windows queda en
 `composeApp\build\compose\binaries\main\app\GuitarChords\`, el instalador en
-`composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.0.0.exe` y el APK en
+`composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.1.0.exe` y el APK en
 `composeApp\build\outputs\apk\`.
 
 El flujo de GitHub Actions (`.github/workflows/build.yml`) ejecuta todos estos pasos
@@ -117,6 +126,9 @@ subst P: /D
 ```
 
 ## Versión
+
+1.1.0 — detección de todos los enlaces de YouTube, selector de instrumento
+(guitarra/ukelele), historial sin canciones repetidas y pantalla de historial.
 
 1.0.0 — primera versión con búsqueda, acordes, cejilla, afinación, punteo, guardadas y
 resumen mensual.

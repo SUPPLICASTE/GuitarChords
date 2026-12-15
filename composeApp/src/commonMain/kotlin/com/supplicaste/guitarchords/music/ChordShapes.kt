@@ -1,15 +1,17 @@
 package com.supplicaste.guitarchords.music
 
 /**
- * Forma de un acorde en la guitarra.
+ * Forma de un acorde.
  *
- * [frets] son los trastes absolutos de la 6.ª a la 1.ª cuerda: -1 = no se toca,
- * 0 = al aire. [baseFret] es el primer traste que dibuja el diagrama.
+ * [frets] son los trastes absolutos de la cuerda más grave a la más aguda:
+ * -1 = no se toca, 0 = al aire. [baseFret] es el primer traste que dibuja el
+ * diagrama y [instrument] indica cuántas cuerdas tiene y cómo se llaman.
  */
 data class ChordShape(
     val name: String,
     val frets: List<Int>,
     val baseFret: Int,
+    val instrument: Instrument = Instrument.GUITAR,
 ) {
     val isBarre: Boolean
         get() {
@@ -27,8 +29,8 @@ data class ChordShape(
 
 private const val MUTE = -1
 
-/** Formas abiertas y habituales, de la 6.ª a la 1.ª cuerda. */
-private val OPEN_SHAPES: Map<String, List<Int>> = mapOf(
+/** Formas abiertas y habituales de guitarra, de la 6.ª a la 1.ª cuerda. */
+private val GUITAR_OPEN_SHAPES: Map<String, List<Int>> = mapOf(
     "C" to listOf(-1, 3, 2, 0, 1, 0),
     "Cmaj7" to listOf(-1, 3, 2, 0, 0, 0),
     "C7" to listOf(-1, 3, 2, 3, 1, 0),
@@ -84,9 +86,66 @@ private val OPEN_SHAPES: Map<String, List<Int>> = mapOf(
     "G/B" to listOf(-1, 2, 0, 0, 0, 3),
 )
 
+/** Formas abiertas y habituales de ukelele, de la 4.ª (G) a la 1.ª (A) cuerda. */
+private val UKULELE_OPEN_SHAPES: Map<String, List<Int>> = mapOf(
+    "C" to listOf(0, 0, 0, 3),
+    "Cm" to listOf(0, 3, 3, 3),
+    "C7" to listOf(0, 0, 0, 1),
+    "Cmaj7" to listOf(0, 0, 0, 2),
+    "Csus4" to listOf(0, 0, 1, 3),
+    "Csus2" to listOf(0, 2, 3, 3),
+    "D" to listOf(2, 2, 2, 0),
+    "Dm" to listOf(2, 2, 1, 0),
+    "D7" to listOf(2, 2, 2, 3),
+    "Dm7" to listOf(2, 2, 1, 3),
+    "Dsus4" to listOf(0, 2, 3, 0),
+    "Dsus2" to listOf(2, 2, 0, 0),
+    "E" to listOf(1, 4, 0, 2),
+    "Em" to listOf(0, 4, 3, 2),
+    "E7" to listOf(1, 2, 0, 2),
+    "Em7" to listOf(0, 2, 0, 2),
+    "Emaj7" to listOf(1, 3, 0, 2),
+    "F" to listOf(2, 0, 1, 0),
+    "Fm" to listOf(1, 0, 1, 3),
+    "F7" to listOf(2, 3, 1, 3),
+    "Fmaj7" to listOf(2, 4, 1, 3),
+    "G" to listOf(0, 2, 3, 2),
+    "Gm" to listOf(0, 2, 3, 1),
+    "G7" to listOf(0, 2, 1, 2),
+    "Gmaj7" to listOf(0, 2, 2, 2),
+    "A" to listOf(2, 1, 0, 0),
+    "Am" to listOf(2, 0, 0, 0),
+    "A7" to listOf(0, 1, 0, 0),
+    "Am7" to listOf(0, 0, 0, 0),
+    "Amaj7" to listOf(1, 1, 0, 0),
+    "Asus4" to listOf(2, 2, 0, 0),
+    "B" to listOf(4, 3, 2, 2),
+    "Bm" to listOf(4, 2, 2, 2),
+    "B7" to listOf(2, 3, 2, 2),
+    "Bm7" to listOf(2, 2, 2, 2),
+    "A#" to listOf(3, 2, 1, 1),
+    "A#m" to listOf(3, 1, 1, 1),
+    "D#" to listOf(0, 3, 3, 1),
+    "D#m" to listOf(3, 3, 2, 1),
+    "C#" to listOf(1, 1, 1, 4),
+    "F#" to listOf(3, 1, 2, 1),
+    "F#m" to listOf(2, 1, 2, 0),
+    "G#" to listOf(5, 3, 4, 3),
+    "G#m" to listOf(1, 3, 4, 2),
+)
+
 private data class MovableShape(
     val offsets: List<Int>,
     val rootString: Int, // 5 = cuerda de La, 6 = cuerda de Mi grave
+) {
+    val openPc: Int get() = if (rootString == 6) 4 else 9
+}
+
+/** Forma móvil de ukelele: [rootString] es el índice de la cuerda que lleva la raíz. */
+private data class UkeMovableShape(
+    val offsets: List<Int>,
+    val rootString: Int,
+    val openPc: Int,
 )
 
 private fun movablePatterns(quality: ChordQuality): List<MovableShape> = when (quality) {
@@ -120,10 +179,36 @@ private fun movablePatterns(quality: ChordQuality): List<MovableShape> = when (q
     )
 }
 
-private fun closedFretFor(rootPc: Int, rootString: Int): Int {
-    val openPc = if (rootString == 6) 4 else 9
-    return ((rootPc - openPc) % 12 + 12) % 12
+private fun ukuleleMovablePatterns(quality: ChordQuality): List<UkeMovableShape> = when (quality) {
+    ChordQuality.MINOR -> listOf(
+        UkeMovableShape(listOf(0, -2, -2, -2), 0, 7), // forma de Am: 2-0-0-0
+        UkeMovableShape(listOf(0, 3, 3, 3), 1, 0), // forma de Cm: 0-3-3-3
+    )
+    ChordQuality.DOM7 -> listOf(
+        UkeMovableShape(listOf(0, 0, 0, 1), 1, 0), // forma de C7: 0-0-0-1
+        UkeMovableShape(listOf(0, 1, 0, 0), 3, 9), // forma de A7: 0-1-0-0
+    )
+    ChordQuality.MIN7 -> listOf(
+        UkeMovableShape(listOf(0, 0, 0, 0), 3, 9), // Am7 transportable
+    )
+    ChordQuality.MAJ7 -> listOf(
+        UkeMovableShape(listOf(0, 0, 0, 2), 1, 0), // forma de Cmaj7
+    )
+    ChordQuality.SUS4 -> listOf(
+        UkeMovableShape(listOf(0, 0, 1, 3), 1, 0), // forma de Csus4
+    )
+    ChordQuality.SUS2 -> listOf(
+        UkeMovableShape(listOf(0, 2, 3, 3), 1, 0), // forma de Csus2
+    )
+    ChordQuality.DIM, ChordQuality.AUG -> emptyList()
+    ChordQuality.OTHER, ChordQuality.MAJOR -> listOf(
+        UkeMovableShape(listOf(0, 0, 0, 3), 1, 0), // forma de C
+        UkeMovableShape(listOf(0, 2, 3, 2), 0, 7), // forma de G
+    )
 }
+
+private fun closedFretFor(rootPc: Int, openPc: Int): Int =
+    ((rootPc - openPc) % 12 + 12) % 12
 
 private fun baseFretFor(frets: List<Int>): Int {
     val pressed = frets.filter { it > 0 }
@@ -134,20 +219,35 @@ private fun baseFretFor(frets: List<Int>): Int {
     return if (lowest <= 1) 1 else lowest
 }
 
-fun shapeFor(name: String): ChordShape? {
+fun shapeFor(name: String, instrument: Instrument = Instrument.GUITAR): ChordShape? {
     val parsed = parseChordName(name) ?: return null
     val canonical = canonicalChordName(name) ?: return null
 
-    OPEN_SHAPES[canonical]?.let { frets ->
-        return ChordShape(canonical, frets, baseFretFor(frets))
+    val openShapes = when (instrument) {
+        Instrument.GUITAR -> GUITAR_OPEN_SHAPES
+        Instrument.UKULELE -> UKULELE_OPEN_SHAPES
+    }
+    openShapes[canonical]?.let { frets ->
+        return ChordShape(canonical, frets, baseFretFor(frets), instrument)
     }
 
-    val candidates = movablePatterns(parsed.quality).mapNotNull { pattern ->
-        val fret = closedFretFor(parsed.root, pattern.rootString)
-        if (fret == 0) return@mapNotNull null
-        if (fret > 11) return@mapNotNull null
-        val frets = pattern.offsets.map { offset -> if (offset == MUTE) MUTE else offset + fret }
-        ChordShape(canonical, frets, baseFretFor(frets))
+    val candidates = when (instrument) {
+        Instrument.GUITAR -> movablePatterns(parsed.quality).mapNotNull { pattern ->
+            val fret = closedFretFor(parsed.root, pattern.openPc)
+            if (fret == 0) return@mapNotNull null
+            if (fret > 11) return@mapNotNull null
+            val frets = pattern.offsets.map { offset -> if (offset == MUTE) MUTE else offset + fret }
+            ChordShape(canonical, frets, baseFretFor(frets), instrument)
+        }
+        Instrument.UKULELE -> ukuleleMovablePatterns(parsed.quality).mapNotNull { pattern ->
+            val fret = closedFretFor(parsed.root, pattern.openPc)
+            if (fret == 0) return@mapNotNull null
+            if (fret > 11) return@mapNotNull null
+            val frets = pattern.offsets.map { offset -> if (offset == MUTE) MUTE else offset + fret }
+            // Las formas móviles no pueden bajar de la cejuela.
+            if (frets.any { it < MUTE }) return@mapNotNull null
+            ChordShape(canonical, frets, baseFretFor(frets), instrument)
+        }
     }
 
     return candidates.minByOrNull { shape ->
@@ -161,3 +261,15 @@ val EASY_OPEN_CHORDS: Set<String> = setOf(
     "Am7", "Dm7", "Em7", "Cmaj7", "Dsus4", "Asus4", "Esus4", "Dsus2", "Asus2",
     "Cadd9", "Gadd9",
 )
+
+/** Acordes de ukelele que se tocan al aire y resultan cómodos. */
+val EASY_UKULELE_CHORDS: Set<String> = setOf(
+    "C", "D", "E", "F", "G", "A", "Am", "Dm", "Em", "Cm", "Gm",
+    "C7", "D7", "E7", "G7", "A7", "B7", "Am7", "Dm7", "Em7", "Gm7",
+    "Cmaj7", "Gmaj7", "Amaj7", "Dsus4", "Asus4", "Csus4", "Dsus2",
+)
+
+fun easyOpenChords(instrument: Instrument): Set<String> = when (instrument) {
+    Instrument.GUITAR -> EASY_OPEN_CHORDS
+    Instrument.UKULELE -> EASY_UKULELE_CHORDS
+}

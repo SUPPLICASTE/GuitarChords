@@ -79,7 +79,9 @@ Los tests y las APK no se ven afectados.
 3. Ejecutar tests y builds.
 4. Firmar la release con el keystore del proyecto (nunca regenerarlo).
 5. Copiar el APK a `.APK\` y la carpeta de Windows comprimida a `.EXE\`.
-6. Commit, tag `vX.Y.Z` y release en GitHub solo con confirmación del usuario.
+6. Cada mejora se guarda en local y también en el repositorio de GitHub: tras pasar
+   tests y builds, hacer commit, push a `main` y publicar el tag/release `vX.Y.Z` sin
+   pedir confirmación adicional.
 
 ## Seguridad
 

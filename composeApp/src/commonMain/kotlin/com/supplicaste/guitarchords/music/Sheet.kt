@@ -63,16 +63,20 @@ fun extractChords(sheet: List<SheetLine>): List<String> {
 }
 
 /** Plan completo de la canción: tonalidad, cejilla, afinación y acordes resultantes. */
-fun buildSongPlan(chordNames: List<String>): SongPlan {
+fun buildSongPlan(
+    chordNames: List<String>,
+    instrument: Instrument = Instrument.GUITAR,
+): SongPlan {
     val unique = chordNames.distinct().take(24)
     val key = detectKey(unique)
-    val capo = suggestCapo(unique, key)
-    val tuning = tuningAdvice(key, capo)
+    val capo = suggestCapo(unique, key, instrument)
+    val tuning = tuningAdvice(key, capo, instrument)
     return SongPlan(
         key = key,
         capo = capo,
         tuning = tuning,
         originalChords = unique,
         playChords = capo.chords,
+        instrument = instrument,
     )
 }

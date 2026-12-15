@@ -71,16 +71,22 @@ private val EASY_KEYS = setOf("C", "G", "D", "A", "E", "Am", "Em", "Dm")
  * Puntuación de una cejilla concreta: menos cejillas y acordes abiertos suman.
  * Devuelve también cuántas cejillas quedan.
  */
-internal fun capoScore(unique: List<String>, key: KeyGuess?, fret: Int): Pair<Double, Int> {
+internal fun capoScore(
+    unique: List<String>,
+    key: KeyGuess?,
+    fret: Int,
+    instrument: Instrument = Instrument.GUITAR,
+): Pair<Double, Int> {
     var score = 0.0
     var barres = 0
     val seen = mutableSetOf<String>()
     val transposed = unique.map { transposeChord(it, -fret, preferFlat = false) }
+    val easyChords = easyOpenChords(instrument)
 
     for (name in transposed) {
         val canonical = canonicalChordName(name) ?: return Double.NEGATIVE_INFINITY to 0
         if (!seen.add(canonical)) continue
-        val shape = shapeFor(name)
+        val shape = shapeFor(name, instrument)
         if (shape == null) {
             score -= 1.0
             continue
@@ -89,7 +95,7 @@ internal fun capoScore(unique: List<String>, key: KeyGuess?, fret: Int): Pair<Do
             barres++
             score -= 2.5
         }
-        if (canonical in EASY_OPEN_CHORDS) score += 1.4
+        if (canonical in easyChords) score += 1.4
         if (shape.baseFret == 1) score += 0.3
     }
 
@@ -106,14 +112,18 @@ internal fun capoScore(unique: List<String>, key: KeyGuess?, fret: Int): Pair<Do
 /**
  * Busca el traste de cejilla que permite tocar la canción con acordes más cómodos.
  */
-fun suggestCapo(chordNames: List<String>, key: KeyGuess?): CapoSuggestion {
+fun suggestCapo(
+    chordNames: List<String>,
+    key: KeyGuess?,
+    instrument: Instrument = Instrument.GUITAR,
+): CapoSuggestion {
     val unique = chordNames.distinct()
     var bestFret = 0
     var bestScore = Double.NEGATIVE_INFINITY
     var bestBarres = 0
 
     for (fret in 0..7) {
-        val (score, barres) = capoScore(unique, key, fret)
+        val (score, barres) = capoScore(unique, key, fret, instrument)
         if (score > bestScore) {
             bestScore = score
             bestFret = fret
@@ -144,12 +154,27 @@ data class TuningAdvice(
 )
 
 /** Afinación recomendada para la canción. */
-fun tuningAdvice(key: KeyGuess?, capo: CapoSuggestion): TuningAdvice {
+fun tuningAdvice(
+    key: KeyGuess?,
+    capo: CapoSuggestion,
+    instrument: Instrument = Instrument.GUITAR,
+): TuningAdvice {
     val standard = TuningAdvice(
-        name = "Estándar",
-        strings = listOf("E", "A", "D", "G", "B", "E"),
-        note = "Afinación de fábrica, de la 6.ª a la 1.ª cuerda.",
+        name = instrument.tuningName,
+        strings = instrument.stringLabels,
+        note = instrument.tuningNote,
     )
+    if (instrument == Instrument.UKULELE) {
+        return if (capo.fret >= 5) {
+            TuningAdvice(
+                name = instrument.tuningName,
+                strings = instrument.stringLabels,
+                note = "La cejilla está alta. Si te cuesta, toca sin cejilla o prueba otra versión de la canción.",
+            )
+        } else {
+            standard
+        }
+    }
     if (key == null) return standard
 
     val tonic = key.tonicName
@@ -179,4 +204,5 @@ data class SongPlan(
     val tuning: TuningAdvice,
     val originalChords: List<String>,
     val playChords: List<String>,
+    val instrument: Instrument = Instrument.GUITAR,
 )

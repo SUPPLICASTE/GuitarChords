@@ -5,13 +5,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.supplicaste.guitarchords.data.ChordSheet
 import com.supplicaste.guitarchords.data.ChordsApi
+import com.supplicaste.guitarchords.data.HistorySong
 import com.supplicaste.guitarchords.data.MonthlyRecap
 import com.supplicaste.guitarchords.data.SavedSong
 import com.supplicaste.guitarchords.data.SearchLogEntry
 import com.supplicaste.guitarchords.data.SongSearchResult
 import com.supplicaste.guitarchords.data.SongStore
+import com.supplicaste.guitarchords.data.buildHistory
 import com.supplicaste.guitarchords.data.buildRecap
 import com.supplicaste.guitarchords.data.currentMonthKey
+import com.supplicaste.guitarchords.music.Instrument
 import com.supplicaste.guitarchords.music.SheetLine
 import com.supplicaste.guitarchords.music.SongPlan
 import com.supplicaste.guitarchords.music.buildSongPlan
@@ -23,7 +26,7 @@ import com.supplicaste.guitarchords.util.shiftMonth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-enum class AppTab { SEARCH, SAVED, RECAP, SETTINGS }
+enum class AppTab { SEARCH, HISTORY, SAVED, RECAP, SETTINGS }
 
 data class OpenSong(
     val result: SongSearchResult,
@@ -52,7 +55,9 @@ class AppState(
     var message by mutableStateOf<String?>(null)
 
     val darkTheme: Boolean get() = data.darkTheme
+    val instrument: Instrument get() = data.instrument
     val savedSongs: List<SavedSong> get() = data.saved.sortedByDescending { it.lastOpenedAt }
+    val historySongs: List<HistorySong> get() = buildHistory(data)
 
     init {
         showPendingRecap()
@@ -77,6 +82,17 @@ class AppState(
         if (value == AppTab.RECAP) recapMonth = currentMonthKey()
     }
 
+    /** Cambia de instrumento y vuelve a calcular cejilla, afinación y acordes. */
+    fun setInstrument(value: Instrument) {
+        if (data.instrument == value) return
+        data = data.copy(instrument = value)
+        store.save(data)
+        val current = selected ?: return
+        val chords = current.plan?.originalChords ?: return
+        selected = current.copy(plan = buildSongPlan(chords, value))
+        message = "Instrumento: ${value.label}"
+    }
+
     fun onQueryChange(value: String) {
         query = value
     }
@@ -89,12 +105,18 @@ class AppState(
         error = null
         scope.launch {
             try {
-                val resolved = api.resolveQuery(input)
-                if (resolved.isNotBlank() && resolved != input) query = resolved
-                val found = api.search(resolved)
+                val phrases = api.resolveSearchQueries(input).ifEmpty { listOf(input) }
+                val shown = phrases.firstOrNull().orEmpty()
+                if (shown.isNotBlank() && shown != input) query = shown
+
+                var found = emptyList<SongSearchResult>()
+                for (phrase in phrases.take(4)) {
+                    found = api.search(phrase)
+                    if (found.isNotEmpty()) break
+                }
                 results = found
                 error = if (found.isEmpty()) {
-                    "No hay versiones para «$resolved». Prueba con el nombre del artista."
+                    "No hay versiones para «$shown». Prueba con el nombre del artista."
                 } else {
                     null
                 }
@@ -117,7 +139,7 @@ class AppState(
                 val content = sheet.content.ifBlank { sheet.plainText }
                 val lines = parseSheet(content)
                 val chords = sheet.chords.ifEmpty { extractChords(lines) }
-                val plan = buildSongPlan(chords)
+                val plan = buildSongPlan(chords, data.instrument)
                 selected = OpenSong(result = result, sheet = sheet, plan = plan, lines = lines)
                 registerOpen(result)
             } catch (throwable: Throwable) {
@@ -141,6 +163,23 @@ class AppState(
         )
     }
 
+    fun openHistory(song: HistorySong) {
+        if (song.tabId > 0) {
+            openSong(
+                SongSearchResult(
+                    tabId = song.tabId,
+                    song = song.title,
+                    artist = song.artist,
+                    contentType = "chord",
+                    url = song.url,
+                ),
+            )
+        } else {
+            selectTab(AppTab.SEARCH)
+            search(listOf(song.title, song.artist).filter { it.isNotBlank() }.joinToString(" "))
+        }
+    }
+
     fun closeSong() {
         selected = null
     }
@@ -152,6 +191,8 @@ class AppState(
             artist = result.artist.ifBlank { selected?.sheet?.artist.orEmpty() },
             at = at,
             saved = data.saved.any { it.tabId == result.tabId },
+            tabId = result.tabId,
+            url = result.url.ifBlank { selected?.sheet?.url.orEmpty() },
         )
         val updatedSaved = data.saved.map { song ->
             if (song.tabId == result.tabId) {
@@ -218,7 +259,7 @@ class AppState(
 
     fun recapFor(monthKey: String): MonthlyRecap = buildRecap(data, monthKey, utcOffsetMinutes())
 
-    fun historyCount(): Int = data.log.size
+    fun historyCount(): Int = historySongs.size
 
     val savedCount: Int get() = data.saved.size
 }

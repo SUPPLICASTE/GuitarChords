@@ -50,17 +50,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.supplicaste.guitarchords.music.PICKING_PATTERNS
 import com.supplicaste.guitarchords.music.STRUM_PATTERNS
 import com.supplicaste.guitarchords.music.SheetLine
 import com.supplicaste.guitarchords.music.SheetLineKind
 import com.supplicaste.guitarchords.music.SongPlan
+import com.supplicaste.guitarchords.music.pickingPatterns
 import com.supplicaste.guitarchords.music.renderPickingTab
 import com.supplicaste.guitarchords.music.shapeFor
 import com.supplicaste.guitarchords.platform.openInBrowser
 import com.supplicaste.guitarchords.ui.AppState
 import com.supplicaste.guitarchords.ui.OpenSong
 import com.supplicaste.guitarchords.ui.components.ChordDiagramCard
+import com.supplicaste.guitarchords.ui.components.InstrumentSelector
 import com.supplicaste.guitarchords.ui.components.LabeledValue
 import com.supplicaste.guitarchords.ui.components.SectionCard
 import com.supplicaste.guitarchords.ui.theme.MonospaceSmall
@@ -107,6 +108,20 @@ fun SongScreen(state: AppState, open: OpenSong) {
             }
         }
 
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            Text(
+                text = "Instrumento",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+            InstrumentSelector(
+                selected = state.instrument,
+                onSelect = state::setInstrument,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+        }
+
         if (plan == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -147,7 +162,7 @@ fun SongScreen(state: AppState, open: OpenSong) {
     }
 
     zoomChord?.let { name ->
-        val shape = shapeFor(name)
+        val shape = shapeFor(name, plan?.instrument ?: state.instrument)
         AlertDialog(
             onDismissRequest = { zoomChord = null },
             title = { Text(name) },
@@ -196,7 +211,7 @@ private fun ChordsTab(open: OpenSong, plan: SongPlan, onZoom: (String) -> Unit) 
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
                             ),
                         ) {
-                            ChordDiagramCard(name = chord, shape = shapeFor(chord))
+                            ChordDiagramCard(name = chord, shape = shapeFor(chord, plan.instrument))
                         }
                     }
                 }
@@ -241,7 +256,7 @@ private fun ChordsTab(open: OpenSong, plan: SongPlan, onZoom: (String) -> Unit) 
 
 @Composable
 private fun PlanSummary(plan: SongPlan) {
-    SectionCard(title = "Cómo tocarla") {
+    SectionCard(title = "Cómo tocarla con ${plan.instrument.label.lowercase()}") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -273,7 +288,8 @@ private fun PickingTab(
     patternIndex: Int,
     onPatternChange: (Int) -> Unit,
 ) {
-    val pattern = PICKING_PATTERNS[patternIndex.coerceIn(0, PICKING_PATTERNS.lastIndex)]
+    val patterns = pickingPatterns(plan.instrument)
+    val pattern = patterns[patternIndex.coerceIn(0, patterns.lastIndex)]
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
@@ -300,7 +316,7 @@ private fun PickingTab(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                PICKING_PATTERNS.forEachIndexed { index, item ->
+                patterns.forEachIndexed { index, item ->
                     FilterChip(
                         selected = index == patternIndex,
                         onClick = { onPatternChange(index) },
@@ -311,7 +327,7 @@ private fun PickingTab(
         }
 
         items(plan.playChords) { chord ->
-            val shape = shapeFor(chord)
+            val shape = shapeFor(chord, plan.instrument)
             SectionCard(title = chord) {
                 if (shape == null) {
                     Text(

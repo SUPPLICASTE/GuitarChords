@@ -130,8 +130,8 @@ jobs:
       - name: Comprobar el instalador EXE
         shell: pwsh
         run: |
-          $exe = "composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.0.0.exe"
-          if (-not (Test-Path $exe)) { throw "No se encontró GuitarChords-1.0.0.exe" }
+          $exe = "composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.1.0.exe"
+          if (-not (Test-Path $exe)) { throw "No se encontró GuitarChords-1.1.0.exe" }
           "Instalador EXE: {0:N2} MB" -f ((Get-Item $exe).Length / 1MB) | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
       - name: Comprimir el ZIP de Windows
@@ -149,20 +149,20 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
-          Copy-Item "composeApp\build\outputs\apk\debug\composeApp-debug.apk" "dist\GuitarChords-v1.0.0-debug.apk" -Force
-          Copy-Item "composeApp\build\outputs\apk\release\composeApp-release.apk" "dist\GuitarChords-v1.0.0.apk" -Force
-          Copy-Item "composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.0.0.exe" "dist\GuitarChords-1.0.0.exe" -Force
+          Copy-Item "composeApp\build\outputs\apk\debug\composeApp-debug.apk" "dist\GuitarChords-v1.1.0-debug.apk" -Force
+          Copy-Item "composeApp\build\outputs\apk\release\composeApp-release.apk" "dist\GuitarChords-v1.1.0.apk" -Force
+          Copy-Item "composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.1.0.exe" "dist\GuitarChords-1.1.0.exe" -Force
           Move-Item "GuitarChords-windows.zip" "dist\GuitarChords-windows.zip" -Force
           Get-ChildItem "dist" | Select-Object Name, Length
 
       - name: Publicar artefactos de la ejecución
         uses: actions/upload-artifact@v4
         with:
-          name: GuitarChords-v1.0.0
+          name: GuitarChords-v1.1.0
           path: |
-            dist/GuitarChords-v1.0.0.apk
-            dist/GuitarChords-v1.0.0-debug.apk
-            dist/GuitarChords-1.0.0.exe
+            dist/GuitarChords-v1.1.0.apk
+            dist/GuitarChords-v1.1.0-debug.apk
+            dist/GuitarChords-1.1.0.exe
             dist/GuitarChords-windows.zip
           if-no-files-found: error
           retention-days: 30
@@ -179,7 +179,7 @@ jobs:
       - name: Descargar artefactos
         uses: actions/download-artifact@v4
         with:
-          name: GuitarChords-v1.0.0
+          name: GuitarChords-v1.1.0
           path: dist
 
       - name: Crear o actualizar la release
@@ -188,7 +188,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          FILES="dist/GuitarChords-v1.0.0.apk dist/GuitarChords-1.0.0.exe"
+          FILES="dist/GuitarChords-v1.1.0.apk dist/GuitarChords-1.1.0.exe"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" $FILES --clobber
           else

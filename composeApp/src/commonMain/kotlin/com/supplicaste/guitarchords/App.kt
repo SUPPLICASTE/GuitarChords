@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.supplicaste.guitarchords.ui.AppState
 import com.supplicaste.guitarchords.ui.AppTab
+import com.supplicaste.guitarchords.ui.screens.HistoryScreen
 import com.supplicaste.guitarchords.ui.screens.RecapScreen
 import com.supplicaste.guitarchords.ui.screens.SavedScreen
 import com.supplicaste.guitarchords.ui.screens.SearchScreen
@@ -77,6 +79,7 @@ fun App() {
                         } else {
                             when (state.tab) {
                                 AppTab.SEARCH -> SearchScreen(state)
+                                AppTab.HISTORY -> HistoryScreen(state)
                                 AppTab.SAVED -> SavedScreen(state)
                                 AppTab.RECAP -> RecapScreen(state)
                                 AppTab.SETTINGS -> SettingsScreen(state)
@@ -134,6 +137,12 @@ private fun AppBottomBar(state: AppState) {
             onClick = { state.selectTab(AppTab.SEARCH) },
             icon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             label = { Text("Buscar") },
+        )
+        NavigationBarItem(
+            selected = state.tab == AppTab.HISTORY,
+            onClick = { state.selectTab(AppTab.HISTORY) },
+            icon = { Icon(Icons.Rounded.List, contentDescription = null) },
+            label = { Text("Historial") },
         )
         NavigationBarItem(
             selected = state.tab == AppTab.SAVED,

@@ -26,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import com.supplicaste.guitarchords.platform.openInBrowser
 import com.supplicaste.guitarchords.platform.platformLabel
 import com.supplicaste.guitarchords.ui.AppState
+import com.supplicaste.guitarchords.ui.AppTab
+import com.supplicaste.guitarchords.ui.components.InstrumentSelector
 import com.supplicaste.guitarchords.ui.components.SectionCard
 import com.supplicaste.guitarchords.util.plural
 
@@ -52,6 +54,20 @@ fun SettingsScreen(state: AppState) {
         }
 
         item {
+            SectionCard(title = "Instrumento") {
+                Text(
+                    text = "Los acordes, la cejilla, la afinación y el punteo se adaptan al instrumento elegido.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                InstrumentSelector(
+                    selected = state.instrument,
+                    onSelect = state::setInstrument,
+                )
+            }
+        }
+
+        item {
             SectionCard(title = "Apariencia") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -73,15 +89,19 @@ fun SettingsScreen(state: AppState) {
         item {
             SectionCard(title = "Historial") {
                 Text(
-                    text = plural(state.historyCount(), "canción pedida", "canciones pedidas") +
+                    text = plural(state.historyCount(), "canción distinta", "canciones distintas") +
                         " desde que instalaste la app.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    text = "El historial alimenta el resumen mensual. Tus canciones guardadas no se tocan.",
+                    text = "Si abres la misma canción varias veces, cuenta una sola vez. " +
+                        "El historial alimenta el resumen mensual y tus guardadas no se tocan.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                TextButton(onClick = { state.selectTab(AppTab.HISTORY) }) {
+                    Text("Ver historial")
+                }
                 TextButton(onClick = { confirmDelete = true }) {
                     Text("Borrar historial", color = MaterialTheme.colorScheme.error)
                 }
@@ -103,7 +123,7 @@ fun SettingsScreen(state: AppState) {
 
         item {
             SectionCard(title = "Acerca de") {
-                Text("GuitarChords 1.0.0", style = MaterialTheme.typography.bodyLarge)
+                Text("GuitarChords 1.1.0", style = MaterialTheme.typography.bodyLarge)
                 Text(
                     text = platformLabel(),
                     style = MaterialTheme.typography.bodySmall,

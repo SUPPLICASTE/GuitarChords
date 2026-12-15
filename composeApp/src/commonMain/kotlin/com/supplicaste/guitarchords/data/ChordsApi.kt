@@ -71,8 +71,18 @@ class ChordsApi(
         if (trimmed.isEmpty()) return emptyList()
 
         val words = trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val withoutFeat = trimmed
+            .replace(Regex("(?i)\\s+(feat\\.?|ft\\.?|featuring)\\s+.*$"), "")
+            .trim()
+        val swapped = trimmed.split(Regex("\\s+[-–—]\\s+"), limit = 2)
+            .takeIf { it.size == 2 }
+            ?.reversed()
+            ?.joinToString(" ")
+            ?.trim()
         val attempts = buildList {
             add(trimmed)
+            if (withoutFeat.isNotBlank() && withoutFeat != trimmed) add(withoutFeat)
+            if (!swapped.isNullOrBlank() && swapped != trimmed) add(swapped)
             if (words.size >= 3) add(words.dropLast(1).joinToString(" "))
             if (words.size >= 2) add(words.take(2).joinToString(" "))
             if (words.size >= 2) add(words.first())
@@ -112,54 +122,62 @@ class ChordsApi(
     }
 
     /**
-     * Si el usuario pega un enlace de YouTube o Spotify, obtiene título y artista
-     * y devuelve una consulta de búsqueda limpia.
+     * Devuelve las consultas de búsqueda que se probarán, de la más concreta a
+     * la más general. Acepta enlaces de YouTube/Spotify dentro de cualquier texto.
      */
-    suspend fun resolveQuery(input: String): String {
+    suspend fun resolveSearchQueries(input: String): List<String> {
         val text = input.trim()
-        if (!text.startsWith("http", ignoreCase = true)) return text
-        val isYouTube = text.contains("youtube.com") || text.contains("youtu.be")
-        val isSpotify = text.contains("spotify.com")
-        if (!isYouTube && !isSpotify) return text
+        if (text.isEmpty()) return emptyList()
 
-        val endpoint = if (isYouTube) "https://www.youtube.com/oembed" else "https://open.spotify.com/oembed"
-        val oembedUrl = URLBuilder(endpoint).apply {
-            parameters.append("format", "json")
-            parameters.append("url", text)
-        }.buildString()
+        val link = findMediaLink(text)
+        if (link == null) return listOf(text)
 
-        val body = runCatching { client.get(oembedUrl).bodyAsText() }.getOrNull() ?: return text
-        val title = jsonField(body, "title") ?: return text
-        val author = jsonField(body, "author_name")
-        val clean = cleanSongTitle(title)
-        return if (!author.isNullOrBlank() && !clean.contains(author, ignoreCase = true)) {
-            "$clean $author"
-        } else {
-            clean
+        val metadata = fetchMediaMetadata(link)
+        if (metadata != null) {
+            val (title, author) = metadata
+            val phrases = searchPhrases(title, author)
+            if (phrases.isNotEmpty()) return phrases
         }
+
+        // Sin oEmbed (vídeo privado, sin red o enlace roto): aprovecha el texto
+        // que suele acompañar al enlace compartido.
+        val leftover = text.replace(link, " ").replace(Regex("\\s+"), " ").trim()
+        return searchPhrases(leftover.ifBlank { text }, null)
+            .ifEmpty { listOf(text) }
+    }
+
+    /** Compatibilidad: primera consulta resuelta. */
+    suspend fun resolveQuery(input: String): String =
+        resolveSearchQueries(input).firstOrNull() ?: input.trim()
+
+    private suspend fun fetchMediaMetadata(link: String): Pair<String, String?>? {
+        val isYouTube = isYouTubeLink(link)
+        val canonical = canonicalMediaUrl(link) ?: link
+        val endpoints = buildList {
+            if (isYouTube) {
+                add("https://www.youtube.com/oembed")
+                add("https://noembed.com/embed")
+            } else {
+                add("https://open.spotify.com/oembed")
+            }
+        }
+
+        for (endpoint in endpoints) {
+            val oembedUrl = URLBuilder(endpoint).apply {
+                parameters.append("format", "json")
+                parameters.append("url", canonical)
+            }.buildString()
+            val body = runCatching { client.get(oembedUrl).bodyAsText() }.getOrNull() ?: continue
+            if (!body.trimStart().startsWith("{")) continue
+            val title = jsonField(body, "title")?.takeIf { it.isNotBlank() } ?: continue
+            return title to jsonField(body, "author_name")
+        }
+        return null
     }
 
     private fun jsonField(body: String, key: String): String? = runCatching {
         Json.parseToJsonElement(body).jsonObject[key]?.jsonPrimitive?.contentOrNull
     }.getOrNull()
-}
-
-private val NOISE_WORDS = listOf(    "official", "video", "vídeo", "videoclip", "lyric", "lyrics", "letra",
-    "audio", "remaster", "remastered", "hd", "4k", "mv", "visualizer", "en vivo", "live",
-)
-
-/** Quita del título los añadidos típicos de YouTube y Spotify. */
-fun cleanSongTitle(rawTitle: String): String {
-    var title = rawTitle.trim()
-    for (noise in NOISE_WORDS) {
-        title = title.replace(Regex("(?i)\\([^)]*${Regex.escape(noise)}[^)]*\\)"), " ")
-        title = title.replace(Regex("(?i)\\[[^]]*${Regex.escape(noise)}[^]]*]"), " ")
-        title = title.replace(Regex("(?i)\\s*[-–|]\\s*${Regex.escape(noise)}\\s*$"), " ")
-    }
-    title = title.replace(Regex("(?i)\\s*[-–|]\\s*(music\\s+)?video\\s*$"), " ")
-    title = title.replace(Regex("(?i)\\s*-\\s*topic\\s*$"), "")
-    title = title.replace(Regex("\\s{2,}"), " ").trim()
-    return title.ifEmpty { rawTitle.trim() }
 }
 
 /** Decodifica la respuesta de búsqueda. Visible para los tests. */

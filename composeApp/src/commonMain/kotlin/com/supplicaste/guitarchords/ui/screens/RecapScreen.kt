@@ -55,7 +55,7 @@ fun RecapScreen(state: AppState) {
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "Lo que has pedido a GuitarChords cada mes.",
+                text = "Lo que has pedido a GuitarChords cada mes. Cada canción cuenta una sola vez.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

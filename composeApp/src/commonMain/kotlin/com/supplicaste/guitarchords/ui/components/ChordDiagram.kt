@@ -32,16 +32,18 @@ fun ChordDiagram(
 ) {
     val lineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)
     Canvas(modifier = modifier.size(width = 92.dp, height = 116.dp)) {
+        val stringCount = shape.frets.size.coerceAtLeast(2)
+        val lastString = stringCount - 1
         val left = size.width * 0.16f
         val right = size.width * 0.94f
         val top = size.height * 0.2f
         val bottom = size.height * 0.96f
-        val stringGap = (right - left) / 5f
+        val stringGap = (right - left) / lastString
         val fretGap = (bottom - top) / 5f
 
-        for (stringIndex in 0..5) {
+        for (stringIndex in 0 until stringCount) {
             val x = left + stringIndex * stringGap
-            val thick = stringIndex == 0 || stringIndex == 5
+            val thick = stringIndex == 0 || stringIndex == lastString
             drawLine(
                 color = lineColor,
                 start = Offset(x, top),
@@ -64,7 +66,7 @@ fun ChordDiagram(
         val dotRadius = minOf(stringGap, fretGap) * 0.31f
         val markRadius = minOf(stringGap, fretGap) * 0.17f
 
-        for (stringIndex in 0..5) {
+        for (stringIndex in 0 until stringCount) {
             val fret = shape.fretOn(stringIndex)
             val x = left + stringIndex * stringGap
             when {

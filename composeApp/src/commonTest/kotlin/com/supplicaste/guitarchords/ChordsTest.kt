@@ -4,10 +4,18 @@ import com.supplicaste.guitarchords.data.ChordSheet
 import com.supplicaste.guitarchords.data.SearchLogEntry
 import com.supplicaste.guitarchords.data.SavedSong
 import com.supplicaste.guitarchords.data.StoreData
+import com.supplicaste.guitarchords.data.buildHistory
 import com.supplicaste.guitarchords.data.buildRecap
+import com.supplicaste.guitarchords.data.canonicalSpotifyUrl
+import com.supplicaste.guitarchords.data.canonicalYouTubeUrl
+import com.supplicaste.guitarchords.data.distinctHistoryCount
+import com.supplicaste.guitarchords.data.extractYouTubeId
+import com.supplicaste.guitarchords.data.findMediaLink
 import com.supplicaste.guitarchords.data.parseSearchResponse
 import com.supplicaste.guitarchords.data.parseSheetResponse
+import com.supplicaste.guitarchords.data.searchPhrases
 import com.supplicaste.guitarchords.music.ChordQuality
+import com.supplicaste.guitarchords.music.Instrument
 import com.supplicaste.guitarchords.music.PICKING_PATTERNS
 import com.supplicaste.guitarchords.music.SheetLineKind
 import com.supplicaste.guitarchords.music.buildSongPlan
@@ -16,6 +24,7 @@ import com.supplicaste.guitarchords.music.detectKey
 import com.supplicaste.guitarchords.music.extractChords
 import com.supplicaste.guitarchords.music.parseChordName
 import com.supplicaste.guitarchords.music.parseSheet
+import com.supplicaste.guitarchords.music.pickingPatterns
 import com.supplicaste.guitarchords.music.renderPickingTab
 import com.supplicaste.guitarchords.music.shapeFor
 import com.supplicaste.guitarchords.music.suggestCapo
@@ -192,7 +201,8 @@ class ChordsTest {
             ),
         )
         val recap = buildRecap(data, "2026-01", 0)
-        assertEquals(3, recap.totalRequests)
+        // Wonderwall se pidió dos veces, pero cuenta una sola vez.
+        assertEquals(2, recap.totalRequests)
         assertEquals(2, recap.distinctSongs)
         assertEquals(2, recap.distinctArtists)
         assertEquals(1, recap.newSaved)
@@ -242,5 +252,107 @@ class ChordsTest {
         val lines = parseSheet(sheet.content)
         assertEquals(SheetLineKind.CHORDS, lines.first().kind)
         assertEquals(SheetLineKind.LYRICS, lines[1].kind)
+    }
+
+    @Test
+    fun detecta_todos_los_formatos_de_enlace_de_youtube() {
+        val id = "dQw4w9WgXcQ"
+        val urls = listOf(
+            "https://www.youtube.com/watch?v=$id",
+            "https://youtu.be/$id?si=abc123",
+            "https://www.youtube.com/shorts/$id",
+            "https://www.youtube.com/live/$id?feature=share",
+            "https://music.youtube.com/watch?v=$id&list=RDAMVM",
+            "https://m.youtube.com/watch?v=$id&t=42s",
+            "youtube.com/watch?v=$id",
+            "https://www.youtube.com/embed/$id",
+        )
+        urls.forEach { url ->
+            assertEquals(id, extractYouTubeId(url), "No reconoció $url")
+            assertEquals("https://www.youtube.com/watch?v=$id", canonicalYouTubeUrl(url))
+        }
+
+        assertEquals(null, extractYouTubeId("https://www.youtube.com/"))
+        assertEquals(
+            "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+            canonicalSpotifyUrl("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=xyz"),
+        )
+    }
+
+    @Test
+    fun encuentra_el_enlace_dentro_del_texto_compartido() {
+        val shared = "Mira esta canción https://youtu.be/dQw4w9WgXcQ?si=abc, está buenísima"
+        assertEquals("https://youtu.be/dQw4w9WgXcQ?si=abc", findMediaLink(shared))
+        assertEquals(null, findMediaLink("Wonderwall Oasis"))
+    }
+
+    @Test
+    fun prepara_consultas_limpias_desde_un_titulo_de_youtube() {
+        val phrases = searchPhrases(
+            "Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)",
+            "Rick Astley",
+        )
+        assertEquals("Never Gonna Give You Up Rick Astley", phrases.first())
+        assertTrue(phrases.contains("Never Gonna Give You Up"))
+
+        val reversed = searchPhrases("Wonderwall - Oasis (Official Music Video)", "Oasis")
+        assertEquals("Wonderwall Oasis", reversed.first())
+
+        val feat = searchPhrases("Song (feat. Other) [Lyrics]", "Artist")
+        assertTrue(feat.any { it.startsWith("Song") })
+    }
+
+    @Test
+    fun historial_cuenta_cada_cancion_una_sola_vez() {
+        val day = 1_767_225_600_000L
+        val data = StoreData(
+            log = listOf(
+                SearchLogEntry("Wonderwall", "Oasis", day),
+                SearchLogEntry("Wonderwall", "Oasis", day + 1000),
+                SearchLogEntry("Despacito", "Luis Fonsi", day + 2000),
+                SearchLogEntry(" Wonderwall ", "OASIS", day + 3000),
+            ),
+        )
+        val history = buildHistory(data)
+        assertEquals(2, history.size)
+        assertEquals(2, distinctHistoryCount(data))
+        assertEquals("Wonderwall", history.first().title)
+        assertEquals(day + 3000, history.first().at)
+    }
+
+    @Test
+    fun acordes_y_punteo_adaptados_al_ukelele() {
+        val c = shapeFor("C", Instrument.UKULELE)
+        assertNotNull(c)
+        assertEquals(4, c.frets.size)
+        assertEquals(listOf(0, 0, 0, 3), c.frets)
+        assertEquals(Instrument.UKULELE, c.instrument)
+
+        val am = shapeFor("Am", Instrument.UKULELE)
+        assertNotNull(am)
+        assertEquals(4, am.frets.size)
+        assertEquals(listOf(2, 0, 0, 0), am.frets)
+
+        val fSharpMinor = shapeFor("F#m", Instrument.UKULELE)
+        assertNotNull(fSharpMinor)
+        assertEquals(4, fSharpMinor.frets.size)
+
+        val patterns = pickingPatterns(Instrument.UKULELE)
+        assertTrue(patterns.isNotEmpty())
+        patterns.forEach { pattern ->
+            assertTrue(pattern.steps.all { it in 0..3 })
+            val lines = renderPickingTab(shapeFor("C", Instrument.UKULELE)!!, pattern)
+            assertEquals(4, lines.size)
+        }
+    }
+
+    @Test
+    fun plan_completo_para_ukelele() {
+        val plan = buildSongPlan(listOf("C", "G", "Am", "F"), Instrument.UKULELE)
+        assertEquals(Instrument.UKULELE, plan.instrument)
+        assertEquals("Estándar (GCEA)", plan.tuning.name)
+        assertEquals(listOf("G", "C", "E", "A"), plan.tuning.strings)
+        assertNotNull(plan.key)
+        assertTrue(plan.playChords.isNotEmpty())
     }
 }

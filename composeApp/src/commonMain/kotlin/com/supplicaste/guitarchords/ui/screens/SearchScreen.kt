@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.supplicaste.guitarchords.data.SongSearchResult
 import com.supplicaste.guitarchords.ui.AppState
 import com.supplicaste.guitarchords.ui.components.InfoPill
+import com.supplicaste.guitarchords.ui.components.InstrumentSelector
 
 private val EXAMPLE_SEARCHES = listOf(
     "Wonderwall Oasis",
@@ -64,7 +65,8 @@ fun SearchScreen(state: AppState) {
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = "Dime una canción y te digo qué acordes tocar, con qué cejilla y qué afinación.",
+                    text = "Dime una canción y te digo qué acordes tocar, con qué cejilla y qué afinación, " +
+                        "adaptado a tu instrumento.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -72,6 +74,20 @@ fun SearchScreen(state: AppState) {
         }
 
         item { SearchField(state) }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Vas a tocar con",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                InstrumentSelector(
+                    selected = state.instrument,
+                    onSelect = state::setInstrument,
+                )
+            }
+        }
 
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -109,6 +125,57 @@ fun SearchScreen(state: AppState) {
 
         items(state.results, key = { "${it.tabId}-${it.url}" }) { result ->
             ResultCard(result) { state.openSong(result) }
+        }
+
+        val recent = state.historySongs.take(4)
+        if (state.results.isEmpty() && !state.searching && recent.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Últimas canciones",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    recent.forEach { song ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { state.openHistory(song) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = song.title.ifBlank { "Sin título" },
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                    if (song.artist.isNotBlank()) {
+                                        Text(
+                                            text = song.artist,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (state.results.isEmpty() && !state.searching) {
@@ -184,7 +251,8 @@ private fun SearchField(state: AppState) {
     }
     Spacer(Modifier.height(8.dp))
     Text(
-        text = "También vale pegar un enlace de YouTube o Spotify.",
+        text = "Pega un enlace de YouTube (normal, Shorts, directo o YouTube Music) o de Spotify, " +
+            "o el texto completo que compartiste.",
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
