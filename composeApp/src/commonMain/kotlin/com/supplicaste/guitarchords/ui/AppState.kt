@@ -14,6 +14,7 @@ import com.supplicaste.guitarchords.data.SongStore
 import com.supplicaste.guitarchords.data.buildHistory
 import com.supplicaste.guitarchords.data.buildRecap
 import com.supplicaste.guitarchords.data.currentMonthKey
+import com.supplicaste.guitarchords.data.filterResultsForIdentity
 import com.supplicaste.guitarchords.music.Instrument
 import com.supplicaste.guitarchords.music.SheetLine
 import com.supplicaste.guitarchords.music.SongPlan
@@ -105,20 +106,35 @@ class AppState(
         error = null
         scope.launch {
             try {
-                val phrases = api.resolveSearchQueries(input).ifEmpty { listOf(input) }
+                val resolved = api.resolveSearch(input)
+                val phrases = resolved.phrases.ifEmpty { listOf(input) }
                 val shown = phrases.firstOrNull().orEmpty()
                 if (shown.isNotBlank() && shown != input) query = shown
 
+                // Si el enlace ya identifica canción y artista, basta con probar
+                // la consulta concreta y la del título; el resultado se filtra.
+                val attempts = if (resolved.songTitle != null) {
+                    phrases.take(2)
+                } else {
+                    phrases.take(4)
+                }
                 var found = emptyList<SongSearchResult>()
-                for (phrase in phrases.take(4)) {
-                    found = api.search(phrase)
+                for (phrase in attempts) {
+                    val candidates = api.search(phrase)
+                    found = filterResultsForIdentity(
+                        results = candidates,
+                        songTitle = resolved.songTitle,
+                        artistTokens = resolved.artistTokens,
+                    )
                     if (found.isNotEmpty()) break
                 }
                 results = found
-                error = if (found.isEmpty()) {
-                    "No hay versiones para «$shown». Prueba con el nombre del artista."
-                } else {
-                    null
+                error = when {
+                    found.isNotEmpty() -> null
+                    resolved.songTitle != null && !resolved.artist.isNullOrBlank() ->
+                        "No hay acordes de «${resolved.songTitle}» de ${resolved.artist} " +
+                            "en free-chords.com. La fuente no tiene esa canción; prueba con otra."
+                    else -> "No hay versiones para «$shown». Prueba con el nombre del artista."
                 }
             } catch (throwable: Throwable) {
                 error = "No se pudo conectar con free-chords.com. Revisa tu conexión."

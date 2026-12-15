@@ -104,7 +104,7 @@ Requisitos: JDK 17 y Android SDK 36.
 
 La versión de Windows queda en
 `composeApp\build\compose\binaries\main\app\GuitarChords\`, el instalador en
-`composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.1.0.exe` y el APK en
+`composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.1.1.exe` y el APK en
 `composeApp\build\outputs\apk\`.
 
 El flujo de GitHub Actions (`.github/workflows/build.yml`) ejecuta todos estos pasos
@@ -126,6 +126,10 @@ subst P: /D
 ```
 
 ## Versión
+
+1.1.1 — comprueba que la canción y el artista del enlace coincidan con los acordes
+encontrados; si free-chords no tiene esa versión, lo indica en lugar de mostrar otra
+canción con el mismo título.
 
 1.1.0 — detección de todos los enlaces de YouTube, selector de instrumento
 (guitarra/ukelele), historial sin canciones repetidas y pantalla de historial.

@@ -123,28 +123,54 @@ class ChordsApi(
 
     /**
      * Devuelve las consultas de búsqueda que se probarán, de la más concreta a
-     * la más general. Acepta enlaces de YouTube/Spotify dentro de cualquier texto.
+     * la más general, junto con la canción y el artista detectados.
+     * Acepta enlaces de YouTube/Spotify dentro de cualquier texto.
      */
-    suspend fun resolveSearchQueries(input: String): List<String> {
+    suspend fun resolveSearch(input: String): ResolvedSearch {
         val text = input.trim()
-        if (text.isEmpty()) return emptyList()
+        if (text.isEmpty()) return ResolvedSearch(emptyList())
 
         val link = findMediaLink(text)
-        if (link == null) return listOf(text)
+        if (link == null) return ResolvedSearch(phrases = listOf(text))
 
         val metadata = fetchMediaMetadata(link)
         if (metadata != null) {
             val (title, author) = metadata
-            val phrases = searchPhrases(title, author)
-            if (phrases.isNotEmpty()) return phrases
+            val identity = linkIdentity(title, author)
+            val primary = if (!identity.artist.isNullOrBlank()) {
+                "${identity.songTitle} ${identity.artist}"
+            } else {
+                identity.songTitle
+            }
+            val phrases = buildList {
+                add(primary)
+                add(identity.songTitle)
+                addAll(searchPhrases(title, author))
+            }
+                .map { it.replace(Regex("\\s+"), " ").trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy { normalizeSearchText(it) }
+            if (phrases.isNotEmpty()) {
+                return ResolvedSearch(
+                    phrases = phrases,
+                    songTitle = identity.songTitle,
+                    artist = identity.artist,
+                    artistTokens = identity.artistTokens,
+                )
+            }
         }
 
         // Sin oEmbed (vídeo privado, sin red o enlace roto): aprovecha el texto
         // que suele acompañar al enlace compartido.
         val leftover = text.replace(link, " ").replace(Regex("\\s+"), " ").trim()
-        return searchPhrases(leftover.ifBlank { text }, null)
-            .ifEmpty { listOf(text) }
+        return ResolvedSearch(
+            phrases = searchPhrases(leftover.ifBlank { text }, null)
+                .ifEmpty { listOf(text) },
+        )
     }
+
+    suspend fun resolveSearchQueries(input: String): List<String> =
+        resolveSearch(input).phrases
 
     /** Compatibilidad: primera consulta resuelta. */
     suspend fun resolveQuery(input: String): String =
@@ -179,6 +205,14 @@ class ChordsApi(
         Json.parseToJsonElement(body).jsonObject[key]?.jsonPrimitive?.contentOrNull
     }.getOrNull()
 }
+
+/** Búsqueda resuelta a partir del texto o enlace que escribe el usuario. */
+data class ResolvedSearch(
+    val phrases: List<String>,
+    val songTitle: String? = null,
+    val artist: String? = null,
+    val artistTokens: Set<String> = emptySet(),
+)
 
 /** Decodifica la respuesta de búsqueda. Visible para los tests. */
 internal fun parseSearchResponse(body: String): List<SongSearchResult> =

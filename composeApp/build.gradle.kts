@@ -97,8 +97,8 @@ android {
         applicationId = "com.supplicaste.guitarchords"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.1.1"
     }
 
     sourceSets["main"].manifest.srcFile("src/androidMain/AndroidManifest.xml")
@@ -144,7 +144,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.AppImage, TargetFormat.Exe)
             packageName = "GuitarChords"
-            packageVersion = "1.1.0"
+            packageVersion = "1.1.1"
             description = "Acordes y punteos de guitarra y ukelele para tus canciones."
             vendor = "SUPPLICASTE"
             copyright = "© 2026 SUPPLICASTE"

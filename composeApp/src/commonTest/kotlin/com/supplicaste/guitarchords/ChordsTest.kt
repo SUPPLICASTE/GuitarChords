@@ -3,6 +3,7 @@ package com.supplicaste.guitarchords
 import com.supplicaste.guitarchords.data.ChordSheet
 import com.supplicaste.guitarchords.data.SearchLogEntry
 import com.supplicaste.guitarchords.data.SavedSong
+import com.supplicaste.guitarchords.data.SongSearchResult
 import com.supplicaste.guitarchords.data.StoreData
 import com.supplicaste.guitarchords.data.buildHistory
 import com.supplicaste.guitarchords.data.buildRecap
@@ -10,7 +11,9 @@ import com.supplicaste.guitarchords.data.canonicalSpotifyUrl
 import com.supplicaste.guitarchords.data.canonicalYouTubeUrl
 import com.supplicaste.guitarchords.data.distinctHistoryCount
 import com.supplicaste.guitarchords.data.extractYouTubeId
+import com.supplicaste.guitarchords.data.filterResultsForIdentity
 import com.supplicaste.guitarchords.data.findMediaLink
+import com.supplicaste.guitarchords.data.linkIdentity
 import com.supplicaste.guitarchords.data.parseSearchResponse
 import com.supplicaste.guitarchords.data.parseSheetResponse
 import com.supplicaste.guitarchords.data.searchPhrases
@@ -300,6 +303,56 @@ class ChordsTest {
 
         val feat = searchPhrases("Song (feat. Other) [Lyrics]", "Artist")
         assertTrue(feat.any { it.startsWith("Song") })
+    }
+
+    @Test
+    fun identifica_ojitos_rojos_y_descarta_canciones_homonimas() {
+        val identity = linkIdentity(
+            "Grupo Frontera x Ke Personajes - OJITOS ROJOS (Video Oficial)",
+            "Grupo Frontera",
+        )
+        assertEquals("OJITOS ROJOS", identity.songTitle)
+        assertEquals("Grupo Frontera x Ke Personajes", identity.artist)
+        assertTrue("grupo" in identity.artistTokens)
+        assertTrue("frontera" in identity.artistTokens)
+        assertTrue("ke" in identity.artistTokens)
+        assertTrue("personajes" in identity.artistTokens)
+
+        val phrases = searchPhrases(
+            "Grupo Frontera x Ke Personajes - OJITOS ROJOS (Video Oficial)",
+            "Grupo Frontera",
+        )
+        assertTrue(phrases.contains("OJITOS ROJOS"))
+
+        val results = listOf(
+            SongSearchResult(tabId = 1, song = "Ojitos Rojos", artist = "Estopa", contentType = "chord"),
+            SongSearchResult(tabId = 2, song = "Ojitos Hechiceros", artist = "Los Diablos Rojos", contentType = "chord"),
+            SongSearchResult(tabId = 3, song = "Ojitos Rojos", artist = "Ke Personajes", contentType = "chord"),
+        )
+        val filtered = filterResultsForIdentity(results, identity.songTitle, identity.artistTokens)
+        assertEquals(listOf(3L), filtered.map { it.tabId })
+
+        // Si la fuente solo tiene la canción homónima de otro artista, no se muestra.
+        val onlyWrongArtist = filterResultsForIdentity(
+            results = results.take(1),
+            songTitle = identity.songTitle,
+            artistTokens = identity.artistTokens,
+        )
+        assertTrue(onlyWrongArtist.isEmpty())
+    }
+
+    @Test
+    fun identifica_cancion_y_artista_en_otros_formatos_de_titulo() {
+        val rick = linkIdentity(
+            "Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)",
+            "Rick Astley",
+        )
+        assertEquals("Never Gonna Give You Up", rick.songTitle)
+        assertEquals("Rick Astley", rick.artist)
+
+        val noDash = linkIdentity("Ojitos Rojos (Video Oficial)", "Grupo Frontera")
+        assertEquals("Ojitos Rojos", noDash.songTitle)
+        assertEquals("Grupo Frontera", noDash.artist)
     }
 
     @Test

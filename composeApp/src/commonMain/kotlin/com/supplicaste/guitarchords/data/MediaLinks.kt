@@ -170,3 +170,110 @@ fun searchPhrases(rawTitle: String, rawArtist: String?): List<String> {
 
     return phrases.toList()
 }
+
+private val ACCENT_MAP = mapOf(
+    'á' to 'a', 'à' to 'a', 'ä' to 'a', 'â' to 'a',
+    'é' to 'e', 'è' to 'e', 'ë' to 'e', 'ê' to 'e',
+    'í' to 'i', 'ì' to 'i', 'ï' to 'i', 'î' to 'i',
+    'ó' to 'o', 'ò' to 'o', 'ö' to 'o', 'ô' to 'o',
+    'ú' to 'u', 'ù' to 'u', 'ü' to 'u', 'û' to 'u',
+    'ñ' to 'n', 'ç' to 'c',
+)
+
+private val SEARCH_STOP_WORDS = setOf(
+    "de", "del", "la", "el", "los", "las", "y", "a", "en", "un", "una",
+    "al", "que", "x", "feat", "ft", "featuring", "con", "and", "the", "of",
+)
+
+/** Texto en minúsculas y sin tildes para comparar títulos y artistas. */
+fun normalizeSearchText(text: String): String = buildString(text.length) {
+    for (char in text.lowercase()) {
+        append(ACCENT_MAP[char] ?: char)
+    }
+}
+
+/** Palabras útiles para comparar una canción o un artista. */
+fun searchTokens(text: String): List<String> {
+    val raw = normalizeSearchText(text)
+        .split(Regex("[^a-z0-9]+"))
+        .filter { it.isNotBlank() }
+    val meaningful = raw.filterNot { it in SEARCH_STOP_WORDS }
+    return meaningful.ifEmpty { raw }
+}
+
+/** Canción y artista deducidos del título y el canal de YouTube o Spotify. */
+data class LinkIdentity(
+    val songTitle: String,
+    val artist: String?,
+    val artistTokens: Set<String>,
+)
+
+/**
+ * Separa una canción y su artista a partir del título del vídeo. En títulos
+ * como «Grupo Frontera x Ke Personajes - OJITOS ROJOS» la canción es lo que
+ * está a la derecha y los artistas lo que está a la izquierda.
+ */
+fun linkIdentity(rawTitle: String, rawArtist: String?): LinkIdentity {
+    val title = cleanSongTitle(rawTitle)
+    val author = rawArtist?.let(::cleanArtistName)?.takeIf { it.isNotBlank() }
+    val parts = title.split(Regex("\\s+[-–—]\\s+"))
+
+    var songTitle = title
+    var artistSide: String? = null
+    if (parts.size >= 2) {
+        val left = parts.first().trim()
+        val right = parts.drop(1).joinToString(" - ").trim()
+        val authorNorm = author?.let(::normalizeSearchText).orEmpty()
+        val leftNorm = normalizeSearchText(left)
+        val rightNorm = normalizeSearchText(right)
+        when {
+            authorNorm.isNotEmpty() && rightNorm.contains(authorNorm) -> {
+                songTitle = left
+                artistSide = right
+            }
+            authorNorm.isNotEmpty() && leftNorm.contains(authorNorm) -> {
+                songTitle = right
+                artistSide = left
+            }
+            else -> {
+                songTitle = right
+                artistSide = left
+            }
+        }
+    }
+
+    val tokens = linkedSetOf<String>()
+    if (artistSide != null) tokens += searchTokens(artistSide)
+    if (author != null) tokens += searchTokens(author)
+
+    return LinkIdentity(
+        songTitle = songTitle.ifBlank { title },
+        artist = artistSide?.takeIf { it.isNotBlank() } ?: author,
+        artistTokens = tokens,
+    )
+}
+
+/**
+ * Deja solo las versiones que corresponden a la canción y al artista pedidos.
+ * Evita enseñar otra canción distinta que solo comparte el título (por ejemplo,
+ * «Ojitos Rojos» de Estopa cuando el enlace es de Grupo Frontera).
+ */
+fun filterResultsForIdentity(
+    results: List<SongSearchResult>,
+    songTitle: String?,
+    artistTokens: Set<String>,
+): List<SongSearchResult> {
+    if (results.isEmpty()) return results
+    val expectedSong = songTitle?.let(::searchTokens).orEmpty()
+    if (expectedSong.isEmpty() && artistTokens.isEmpty()) return results
+
+    return results.filter { result ->
+        val songOk = expectedSong.isEmpty() || run {
+            val actual = searchTokens(result.song)
+            actual.isNotEmpty() && expectedSong.all { it in actual }
+        }
+        val artistOk = artistTokens.isEmpty() ||
+            searchTokens(result.artist).any { it in artistTokens }
+        songOk && artistOk
+    }
+}
