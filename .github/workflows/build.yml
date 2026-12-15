@@ -1,0 +1,170 @@
+name: GuitarChords CI
+
+# Se ejecuta al subir a main, al crear un tag vX.Y.Z o a mano desde Actions.
+on:
+  push:
+    branches: [ "main" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Tests, APK y app de Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    env:
+      # local.properties del repo: las contraseñas reales llegan desde los secrets.
+      GUITARCHORDS_STORE_FILE: composeApp/guitarchords-release.keystore
+      KEYSTORE_PATH: composeApp/guitarchords-release.keystore
+
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Preparar JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Preparar Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Instalar Android SDK 36
+        shell: pwsh
+        run: |
+          $sdk = $env:ANDROID_HOME
+          if (-not $sdk) { $sdk = $env:ANDROID_SDK_ROOT }
+          "ANDROID_HOME=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $sdkmanager = Join-Path $sdk "cmdline-tools\latest\bin\sdkmanager.bat"
+          if (-not (Test-Path $sdkmanager)) {
+            $sdkmanager = Get-ChildItem (Join-Path $sdk "cmdline-tools") -Recurse -Filter sdkmanager.bat -ErrorAction SilentlyContinue |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $sdkmanager) { throw "No se encontró sdkmanager en $sdk" }
+          1..30 | ForEach-Object { "y" } | & $sdkmanager --licenses | Out-Null
+          1..30 | ForEach-Object { "y" } | & $sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools" | Out-Null
+
+      - name: Decodificar keystore de firma
+        shell: pwsh
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:KEYSTORE_BASE64)) {
+            Write-Host "Sin secret KEYSTORE_BASE64: el APK release saldrá sin firmar."
+            exit 0
+          }
+          $dir = Split-Path $env:KEYSTORE_PATH -Parent
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          [IO.File]::WriteAllBytes((Join-Path (Get-Location) $env:KEYSTORE_PATH), [Convert]::FromBase64String($env:KEYSTORE_BASE64))
+          "Keystore preparado en $env:KEYSTORE_PATH"
+
+      - name: Tests de la lógica (desktopTest)
+        shell: pwsh
+        run: |
+          .\gradlew.bat :composeApp:desktopTest --console=plain
+          $xml = Get-ChildItem "composeApp\build\test-results" -Recurse -Filter "*.xml" | Select-Object -First 1
+          if ($xml) {
+            [xml]$x = Get-Content $xml.FullName
+            "Tests: $($x.testsuite.tests) | fallos: $($x.testsuite.failures) | errores: $($x.testsuite.errors)" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
+
+      - name: Compilar APK de depuración
+        shell: pwsh
+        run: .\gradlew.bat :composeApp:assembleDebug --console=plain
+
+      - name: Compilar APK release firmada
+        shell: pwsh
+        env:
+          GUITARCHORDS_STORE_PASSWORD: ${{ secrets.GUITARCHORDS_STORE_PASSWORD }}
+          GUITARCHORDS_KEY_ALIAS: ${{ secrets.GUITARCHORDS_KEY_ALIAS }}
+          GUITARCHORDS_KEY_PASSWORD: ${{ secrets.GUITARCHORDS_KEY_PASSWORD }}
+        run: .\gradlew.bat :composeApp:assembleRelease --console=plain
+
+      - name: Verificar firma del APK release
+        shell: pwsh
+        run: |
+          $apk = "composeApp\build\outputs\apk\release\composeApp-release.apk"
+          $bt = Get-ChildItem (Join-Path $env:ANDROID_HOME "build-tools") -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          & "$($bt.FullName)\apksigner.bat" verify --print-certs $apk | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          if ($LASTEXITCODE -ne 0) { throw "La firma del APK no es válida" }
+
+      - name: Crear la app portable de Windows (createDistributable)
+        shell: pwsh
+        run: .\gradlew.bat :composeApp:createDistributable --console=plain
+
+      - name: Comprobar la carpeta portable
+        shell: pwsh
+        run: |
+          $dist = "composeApp\build\compose\binaries\main\app\GuitarChords"
+          if (-not (Test-Path "$dist\GuitarChords.exe")) { throw "No se encontró GuitarChords.exe" }
+          $mb = ((Get-ChildItem $dist -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+          "Carpeta portable: {0:N1} MB" -f $mb | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      - name: Comprimir el ZIP de Windows
+        shell: pwsh
+        run: |
+          $dist = "composeApp\build\compose\binaries\main\app\GuitarChords"
+          $zip = "GuitarChords-windows.zip"
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          Compress-Archive -Path $dist -DestinationPath $zip -CompressionLevel Optimal
+          $z = [System.IO.Compression.ZipFile]::OpenRead((Join-Path (Get-Location) $zip))
+          "ZIP: {0:N2} MB, {1} entradas" -f ((Get-Item $zip).Length / 1MB), $z.Entries.Count | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          $z.Dispose()
+
+      - name: Preparar entregables
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          Copy-Item "composeApp\build\outputs\apk\debug\composeApp-debug.apk" "dist\GuitarChords-v1.0.0-debug.apk" -Force
+          Copy-Item "composeApp\build\outputs\apk\release\composeApp-release.apk" "dist\GuitarChords-v1.0.0.apk" -Force
+          Move-Item "GuitarChords-windows.zip" "dist\GuitarChords-windows.zip" -Force
+          Get-ChildItem "dist" | Select-Object Name, Length
+
+      - name: Publicar artefactos de la ejecución
+        uses: actions/upload-artifact@v4
+        with:
+          name: GuitarChords-v1.0.0
+          path: |
+            dist/GuitarChords-v1.0.0.apk
+            dist/GuitarChords-v1.0.0-debug.apk
+            dist/GuitarChords-windows.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publicar release en GitHub
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Descargar artefactos
+        uses: actions/download-artifact@v4
+        with:
+          name: GuitarChords-v1.0.0
+          path: dist
+
+      - name: Crear o actualizar la release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "GuitarChords $TAG" --generate-notes
+          fi
