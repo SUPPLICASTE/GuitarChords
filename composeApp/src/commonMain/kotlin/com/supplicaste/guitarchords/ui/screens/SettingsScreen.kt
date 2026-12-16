@@ -139,7 +139,7 @@ fun SettingsScreen(state: AppState) {
 
         item {
             SectionCard(title = "Acerca de") {
-                Text("GuitarChords 1.3.0", style = MaterialTheme.typography.bodyLarge)
+                Text("GuitarChords 1.4.0", style = MaterialTheme.typography.bodyLarge)
                 Text(
                     text = platformLabel(),
                     style = MaterialTheme.typography.bodySmall,

@@ -36,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -229,6 +230,7 @@ fun SearchScreen(state: AppState) {
 
 @Composable
 private fun SearchField(state: AppState) {
+    val clipboard = LocalClipboardManager.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
             value = state.query,
@@ -259,12 +261,23 @@ private fun SearchField(state: AppState) {
         }
     }
     Spacer(Modifier.height(8.dp))
-    Text(
-        text = "Pega un enlace de YouTube (normal, Shorts, directo o YouTube Music) o de Spotify, " +
-            "o el texto completo que compartiste.",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "Pega un enlace de YouTube (normal, Shorts, directo o YouTube Music) o de Spotify, " +
+                "o el texto completo que compartiste.",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(
+            onClick = {
+                val copied = clipboard.getText()?.text.orEmpty().trim()
+                if (copied.isNotEmpty()) state.onQueryChange(copied)
+            },
+        ) {
+            Text("Pegar")
+        }
+    }
 }
 
 @Composable

@@ -131,7 +131,7 @@ fun parseSheet(raw: String): List<SheetLine> {
 }
 
 /** Acordes únicos en orden de aparición dentro de la hoja. */
-fun extractChords(sheet: List<SheetLine>): List<String> {
+fun extractChords(sheet: List<SheetLine>, preferFlat: Boolean = false): List<String> {
     val seen = mutableSetOf<String>()
     val chords = mutableListOf<String>()
     for (line in sheet) {
@@ -141,20 +141,70 @@ fun extractChords(sheet: List<SheetLine>): List<String> {
             if (!isChordToken(clean)) continue
             val parsed = parseChordName(clean) ?: continue
             val canonical = canonicalChordName(clean) ?: continue
-            if (seen.add(canonical)) chords += pitchClassName(parsed.root) + parsed.suffix
+            if (seen.add(canonical)) chords += pitchClassName(parsed.root, preferFlat) + parsed.suffix
         }
     }
     return chords
 }
 
+/** ¿La hoja escribe los acordes con bemoles? Así se mantiene la misma notación al transponer. */
+fun prefersFlatNotation(lines: List<SheetLine>): Boolean {
+    var flats = 0
+    var sharps = 0
+    for (line in lines) {
+        if (line.kind != SheetLineKind.CHORDS) continue
+        for (token in line.text.split(Regex("\\s+"))) {
+            val clean = token.trim().trimEnd(',', '.', ':', ';', '|')
+            if (!isChordToken(clean)) continue
+            if (clean.contains('b')) flats++
+            if (clean.contains('#')) sharps++
+        }
+    }
+    return flats > sharps
+}
+
+/**
+ * Transpone solo las líneas de acordes; la letra y las secciones quedan intactas.
+ */
+fun transposeSheetLines(
+    lines: List<SheetLine>,
+    semitones: Int,
+    preferFlat: Boolean = false,
+): List<SheetLine> {
+    if (semitones == 0 || lines.isEmpty()) return lines
+    return lines.map { line ->
+        if (line.kind != SheetLineKind.CHORDS) {
+            line
+        } else {
+            line.copy(text = transposeChordLine(line.text, semitones, preferFlat))
+        }
+    }
+}
+
+private fun transposeChordLine(line: String, semitones: Int, preferFlat: Boolean): String =
+    Regex("[^\\s]+").replace(line) { match ->
+        val token = match.value
+        val core = token.trimEnd(',', ';', '.', ':', '|')
+        val tail = token.substring(core.length)
+        when {
+            core.isEmpty() || !isChordToken(core) -> token
+            else -> transposeChord(core, semitones, preferFlat) + tail
+        }
+    }
+
 /** Plan completo de la canción: tonalidad, cejilla, afinación y acordes resultantes. */
 fun buildSongPlan(
     chordNames: List<String>,
     instrument: Instrument = Instrument.GUITAR,
+    capoFret: Int? = null,
 ): SongPlan {
     val unique = chordNames.distinct().take(24)
     val key = detectKey(unique)
-    val capo = suggestCapo(unique, key, instrument)
+    val capo = if (capoFret == null) {
+        suggestCapo(unique, key, instrument)
+    } else {
+        manualCapo(unique, key, capoFret.coerceIn(0, 7), instrument)
+    }
     val tuning = tuningAdvice(key, capo, instrument)
     return SongPlan(
         key = key,
@@ -164,4 +214,31 @@ fun buildSongPlan(
         playChords = capo.chords,
         instrument = instrument,
     )
+}
+
+/**
+ * Cejilla elegida a mano: los acordes que se tocan bajan tantos semitonos como
+ * trastes tenga la cejilla, para que suenen en el tono de la hoja.
+ */
+fun manualCapo(
+    chordNames: List<String>,
+    key: KeyGuess?,
+    fret: Int,
+    instrument: Instrument = Instrument.GUITAR,
+): CapoSuggestion {
+    val unique = chordNames.distinct()
+    val chords = unique.map { transposeChord(it, -fret, preferFlat = false) }
+    val barres = capoScore(unique, key, fret, instrument).second
+    val playKey = key?.let {
+        val pc = ((it.tonic - fret) % 12 + 12) % 12
+        pitchClassName(pc, false) + if (it.minor) " menor" else " mayor"
+    } ?: "sin determinar"
+    val explanation = when {
+        fret == 0 -> "Sin cejilla: tocas los acordes tal como suenan."
+        barres == 0 ->
+            "Cejilla en el traste $fret y toca como en $playKey. Así evitas cejillas."
+        else ->
+            "Cejilla en el traste $fret y toca como en $playKey. Quedan $barres acordes con cejilla."
+    }
+    return CapoSuggestion(fret, playKey, chords, barres, explanation)
 }

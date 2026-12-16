@@ -24,6 +24,9 @@ import com.supplicaste.guitarchords.music.SongPlan
 import com.supplicaste.guitarchords.music.buildSongPlan
 import com.supplicaste.guitarchords.music.extractChords
 import com.supplicaste.guitarchords.music.parseSheet
+import com.supplicaste.guitarchords.music.prefersFlatNotation
+import com.supplicaste.guitarchords.music.transposeChord
+import com.supplicaste.guitarchords.music.transposeSheetLines
 import com.supplicaste.guitarchords.platform.nowMillis
 import com.supplicaste.guitarchords.platform.utcOffsetMinutes
 import com.supplicaste.guitarchords.util.shiftMonth
@@ -59,6 +62,16 @@ class AppState(
     var recapPrompt by mutableStateOf<MonthlyRecap?>(null)
     var message by mutableStateOf<String?>(null)
 
+    /** Semitonos que el usuario ha subido o bajado la canción. */
+    var transposeSteps by mutableStateOf(0)
+        private set
+
+    /** Cejilla elegida a mano; null significa la sugerida por la app. */
+    var capoOverride by mutableStateOf<Int?>(null)
+        private set
+
+    private val sheetCache = mutableMapOf<String, ChordSheet>()
+
     val darkTheme: Boolean get() = data.darkTheme
     val instrument: Instrument get() = data.instrument
     val savedSongs: List<SavedSong> get() = data.saved.sortedByDescending { it.lastOpenedAt }
@@ -92,11 +105,46 @@ class AppState(
         if (data.instrument == value) return
         data = data.copy(instrument = value)
         store.save(data)
-        val current = selected ?: return
-        val chords = current.plan?.originalChords ?: return
-        selected = current.copy(plan = buildSongPlan(chords, value))
+        refreshView()
         message = "Instrumento: ${value.label}"
     }
+
+    /** Sube o baja la canción de tono. */
+    fun transposeBy(delta: Int) {
+        val next = (transposeSteps + delta).coerceIn(-6, 6)
+        if (next == transposeSteps) return
+        transposeSteps = next
+        refreshView()
+        message = when {
+            next == 0 -> "Tono original"
+            next > 0 -> "Tono +$next semitonos"
+            else -> "Tono $next semitonos"
+        }
+    }
+
+    /** Fija la cejilla a mano; null vuelve a la cejilla sugerida. */
+    fun setCapo(fret: Int?) {
+        val next = fret?.coerceIn(0, 7)
+        if (next == capoOverride) return
+        capoOverride = next
+        refreshView()
+        message = when (next) {
+            null -> "Cejilla automática"
+            0 -> "Sin cejilla"
+            else -> "Cejilla en el traste $next"
+        }
+    }
+
+    /** Vuelve al tono original y a la cejilla sugerida. */
+    fun resetToneAndCapo() {
+        if (transposeSteps == 0 && capoOverride == null) return
+        transposeSteps = 0
+        capoOverride = null
+        refreshView()
+        message = "Tono y cejilla automáticos"
+    }
+
+    fun capoForControls(): Int = capoOverride ?: selected?.plan?.capo?.fret ?: 0
 
     fun onQueryChange(value: String) {
         query = value
@@ -181,14 +229,11 @@ class AppState(
         selected = OpenSong(result = result)
         loadingSheet = true
         error = null
+        resetTone()
         scope.launch {
             try {
-                val sheet = api.loadSheet(result)
-                val content = sheet.content.ifBlank { sheet.plainText }
-                val lines = parseSheet(content)
-                val chords = sheet.chords.ifEmpty { extractChords(lines) }
-                val plan = buildSongPlan(chords, data.instrument)
-                selected = OpenSong(result = result, sheet = sheet, plan = plan, lines = lines)
+                val sheet = loadSheet(result)
+                selected = buildView(result, sheet)
                 registerOpen(result)
             } catch (throwable: Throwable) {
                 val cached = cachedSavedFor(result)
@@ -204,6 +249,46 @@ class AppState(
                 loadingSheet = false
             }
         }
+    }
+
+    private fun resetTone() {
+        transposeSteps = 0
+        capoOverride = null
+    }
+
+    private suspend fun loadSheet(result: SongSearchResult): ChordSheet =
+        cachedSheet(result) ?: api.loadSheet(result).also { rememberSheet(result, it) }
+
+    private fun sheetKey(result: SongSearchResult): String =
+        songResultKey(result.source, result.tabId, result.url)
+
+    private fun cachedSheet(result: SongSearchResult): ChordSheet? = sheetCache[sheetKey(result)]
+
+    private fun rememberSheet(result: SongSearchResult, sheet: ChordSheet) {
+        if (sheetCache.size > 24) sheetCache.clear()
+        sheetCache[sheetKey(result)] = sheet
+    }
+
+    /** Aplica el tono y la cejilla elegidos sobre la hoja original. */
+    private fun buildView(result: SongSearchResult, sheet: ChordSheet): OpenSong {
+        val content = sheet.content.ifBlank { sheet.plainText }
+        val baseLines = parseSheet(content)
+        val flat = prefersFlatNotation(baseLines)
+        val baseChords = sheet.chords.ifEmpty { extractChords(baseLines, flat) }
+        val lines = transposeSheetLines(baseLines, transposeSteps, flat)
+        val chords = if (transposeSteps == 0) {
+            baseChords
+        } else {
+            baseChords.map { transposeChord(it, transposeSteps, flat) }
+        }
+        val plan = buildSongPlan(chords, data.instrument, capoOverride)
+        return OpenSong(result = result, sheet = sheet, plan = plan, lines = lines)
+    }
+
+    private fun refreshView() {
+        val open = selected ?: return
+        val sheet = open.sheet ?: return
+        selected = buildView(open.result, sheet)
     }
 
     fun openSaved(saved: SavedSong) {
@@ -235,22 +320,19 @@ class AppState(
     /** Abre una canción guardada usando la copia del texto, sin pedir nada a la red. */
     private fun openCached(result: SongSearchResult, saved: SavedSong) {
         val content = saved.content
-        val lines = parseSheet(content)
         val sheet = ChordSheet(
             tabId = saved.tabId,
             song = saved.title,
             artist = saved.artist,
             content = content,
             plainText = content,
-            chords = extractChords(lines),
             url = saved.url,
             source = saved.source,
         )
-        selected = OpenSong(
+        resetTone()
+        selected = buildView(
             result = result.copy(url = result.url.ifBlank { saved.url }, source = saved.source),
             sheet = sheet,
-            plan = buildSongPlan(sheet.chords, data.instrument),
-            lines = lines,
         )
         registerOpen(result)
     }

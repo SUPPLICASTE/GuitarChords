@@ -113,7 +113,7 @@ Requisitos: JDK 17 y Android SDK 36.
 
 La versión de Windows queda en
 `composeApp\build\compose\binaries\main\app\GuitarChords\`, el instalador en
-`composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.3.0.exe` y el APK en
+`composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.4.0.exe` y el APK en
 `composeApp\build\outputs\apk\`.
 
 El flujo de GitHub Actions (`.github/workflows/build.yml`) ejecuta todos estos pasos
@@ -135,6 +135,11 @@ subst P: /D
 ```
 
 ## Versión
+
+1.4.0 — puedes subir o bajar el tono de cualquier canción y fijar la cejilla a mano sin
+salir de la hoja; los acordes, los diagramas y el tono se recalculan al momento. Las
+hojas guardan su notación (bemoles o sostenidos), el botón «Pegar» trae el enlace del
+portapapeles y las hojas ya abiertas se reutilizan durante la sesión.
 
 1.3.0 — entiende los acordes en notación española (DO, REm, SIb, SOL#) que usan muchas
 hojas de AcordesWeb y LaCuerda, así que esas canciones ya muestran diagramas, cejilla,

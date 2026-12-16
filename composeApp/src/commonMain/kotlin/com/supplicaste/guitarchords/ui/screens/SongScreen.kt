@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -125,6 +126,10 @@ fun SongScreen(state: AppState, open: OpenSong) {
                 onSelect = state::setInstrument,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
+        }
+
+        if (plan != null) {
+            ToneCapoControls(state = state, plan = plan)
         }
 
         if (plan == null) {
@@ -447,5 +452,79 @@ private fun Attribution(open: OpenSong) {
                 )
             }
         }
+    }
+}
+
+/** Sube o baja el tono y fija la cejilla sin salir de la canción. */
+@Composable
+private fun ToneCapoControls(state: AppState, plan: SongPlan) {
+    val steps = state.transposeSteps
+    val capo = state.capoForControls()
+    val custom = steps != 0 || state.capoOverride != null
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Tono",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(56.dp),
+            )
+            StepButton("−") { state.transposeBy(-1) }
+            Text(
+                text = when {
+                    steps == 0 -> "Original"
+                    steps > 0 -> "+$steps"
+                    else -> "$steps"
+                },
+                modifier = Modifier.width(62.dp),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            StepButton("+") { state.transposeBy(1) }
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = plan.key?.label?.replaceFirstChar { it.uppercase() } ?: "—",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Cejilla",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(56.dp),
+            )
+            StepButton("−") { state.setCapo(capo - 1) }
+            Text(
+                text = if (capo == 0) "sin" else "$capo",
+                modifier = Modifier.width(62.dp),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            StepButton("+") { state.setCapo(capo + 1) }
+            if (state.capoOverride != null) {
+                TextButton(onClick = { state.setCapo(null) }) { Text("Auto") }
+            }
+            Spacer(Modifier.weight(1f))
+            if (custom) {
+                TextButton(onClick = state::resetToneAndCapo) { Text("Restablecer") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepButton(label: String, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+        modifier = Modifier.defaultMinSize(minWidth = 40.dp, minHeight = 36.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.titleMedium)
     }
 }

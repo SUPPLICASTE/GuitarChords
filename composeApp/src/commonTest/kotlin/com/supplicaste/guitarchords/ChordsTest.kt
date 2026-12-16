@@ -40,11 +40,13 @@ import com.supplicaste.guitarchords.music.extractChords
 import com.supplicaste.guitarchords.music.parseChordName
 import com.supplicaste.guitarchords.music.parseSheet
 import com.supplicaste.guitarchords.music.pickingPatterns
+import com.supplicaste.guitarchords.music.prefersFlatNotation
 import com.supplicaste.guitarchords.music.renderPickingTab
 import com.supplicaste.guitarchords.music.shapeFor
 import com.supplicaste.guitarchords.music.suggestCapo
 import com.supplicaste.guitarchords.music.tuningAdvice
 import com.supplicaste.guitarchords.music.transposeChord
+import com.supplicaste.guitarchords.music.transposeSheetLines
 import com.supplicaste.guitarchords.util.civilFromMillis
 import com.supplicaste.guitarchords.util.monthKeyFromMillis
 import com.supplicaste.guitarchords.util.shiftMonth
@@ -53,6 +55,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -706,5 +709,46 @@ class ChordsTest {
             """{"saved":[{"id":"1","tabId":2,"title":"T","artist":"A"}]}""",
         )
         assertEquals("", old.saved.first().content)
+    }
+
+    @Test
+    fun transpone_solo_los_acordes_y_respeta_la_letra() {
+        val lines = parseSheet("C  G  Am  F\nCuando la noche cae\n[Estribillo]")
+        val up = transposeSheetLines(lines, 2)
+
+        assertEquals(SheetLineKind.CHORDS, up[0].kind)
+        assertTrue(up[0].text.contains("D"))
+        assertTrue(up[0].text.contains("A"))
+        assertTrue(up[0].text.contains("Bm"))
+        // La letra y las secciones no se tocan.
+        assertEquals(lines[1], up[1])
+        assertEquals(SheetLineKind.SECTION, up[2].kind)
+
+        val down = transposeSheetLines(lines, -2)
+        assertTrue(down[0].text.contains("A#"))
+        assertTrue(down[0].text.contains("Gm"))
+    }
+
+    @Test
+    fun cejilla_manual_baja_los_acordes_que_se_tocan() {
+        val plan = buildSongPlan(listOf("C", "G", "Am", "F"), Instrument.GUITAR, capoFret = 2)
+        assertEquals(2, plan.capo.fret)
+        assertEquals(listOf("A#", "F", "Gm", "D#"), plan.playChords)
+        assertEquals(4, plan.playChords.size)
+
+        val noCapo = buildSongPlan(listOf("C", "G"), Instrument.GUITAR, capoFret = 0)
+        assertEquals(0, noCapo.capo.fret)
+        assertEquals(listOf("C", "G"), noCapo.playChords)
+    }
+
+    @Test
+    fun mantiene_los_bemoles_de_la_hoja() {
+        val lines = parseSheet("Bb  Eb  F\nletra de la canción")
+        assertTrue(prefersFlatNotation(lines))
+        assertEquals(listOf("Bb", "Eb", "F"), extractChords(lines, preferFlat = true))
+
+        val sharp = parseSheet("F#  C#  G#m")
+        assertFalse(prefersFlatNotation(sharp))
+        assertEquals(listOf("F#", "C#", "G#m"), extractChords(sharp))
     }
 }

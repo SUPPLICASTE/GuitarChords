@@ -3,6 +3,7 @@ package com.supplicaste.guitarchords.data
 import com.supplicaste.guitarchords.music.extractChords
 import com.supplicaste.guitarchords.music.isChordToken
 import com.supplicaste.guitarchords.music.parseSheet
+import com.supplicaste.guitarchords.music.prefersFlatNotation
 
 /**
  * Fuentes de acordes adicionales. free-chords.com sigue siendo la primera
@@ -273,7 +274,8 @@ internal fun parseLaCuerdaSheet(
         ?.groupValues?.get(1)?.let(::cleanText)
         ?.takeIf { it.isNotBlank() }
 
-    val chords = extractChords(parseSheet(content))
+    val lines = parseSheet(content)
+    val chords = extractChords(lines, prefersFlatNotation(lines))
     return ChordSheet(
         tabId = 0,
         song = title ?: fallbackSong,
@@ -341,7 +343,8 @@ internal fun parseAcordesWebSheet(
     val song = fallbackSong.ifBlank { titleParts?.getOrNull(0).orEmpty().trim() }
     val artist = fallbackArtist.ifBlank { titleParts?.getOrNull(1).orEmpty().trim() }
 
-    val chords = extractChords(parseSheet(content))
+    val lines = parseSheet(content)
+    val chords = extractChords(lines, prefersFlatNotation(lines))
     return ChordSheet(
         tabId = 0,
         song = song,
@@ -503,7 +506,8 @@ internal fun parseChordUSheet(
     val content = convertInlineChordSheet(htmlToText(sheetHtml))
     val song = chordUJsonField(html, "mt") ?: fallbackSong
     val artist = chordUJsonField(html, "ma") ?: fallbackArtist
-    val chords = extractChords(parseSheet(content))
+    val lines = parseSheet(content)
+    val chords = extractChords(lines, prefersFlatNotation(lines))
     return ChordSheet(
         tabId = 0,
         song = song,
