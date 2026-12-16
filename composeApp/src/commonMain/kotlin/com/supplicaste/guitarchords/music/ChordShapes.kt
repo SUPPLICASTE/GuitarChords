@@ -81,7 +81,45 @@ private val GUITAR_OPEN_SHAPES: Map<String, List<Int>> = mapOf(
     "Adim" to listOf(-1, 0, 1, 2, 1, -1),
     "Cadd9" to listOf(-1, 3, 2, 0, 3, 0),
     "Gadd9" to listOf(3, 2, 0, 2, 0, 3),
+    "Aadd9" to listOf(-1, 0, 2, 4, 2, 0),
+    "Eadd9" to listOf(0, 2, 2, 1, 0, 2),
     "A7sus4" to listOf(-1, 0, 2, 0, 3, 0),
+    "D7sus4" to listOf(-1, -1, 0, 2, 1, 3),
+    "E7sus4" to listOf(0, 2, 0, 2, 0, 0),
+    "G7sus4" to listOf(3, 3, 0, 0, 1, 1),
+    "C7sus4" to listOf(-1, 3, 3, 3, 1, 1),
+    "C6" to listOf(-1, 3, 2, 2, 1, 0),
+    "Cm6" to listOf(-1, 3, 1, 2, 1, 3),
+    "D6" to listOf(-1, -1, 0, 2, 0, 2),
+    "Dm6" to listOf(-1, -1, 0, 2, 0, 1),
+    "E6" to listOf(0, 2, 2, 1, 2, 0),
+    "Em6" to listOf(0, 2, 2, 0, 2, 0),
+    "A6" to listOf(-1, 0, 2, 2, 2, 2),
+    "Am6" to listOf(-1, 0, 2, 2, 1, 2),
+    "G6" to listOf(3, 2, 0, 0, 0, 0),
+    "A#6" to listOf(-1, 1, 3, 0, 3, -1),
+    "C9" to listOf(-1, 3, 2, 3, 3, -1),
+    "E9" to listOf(0, 2, 0, 1, 0, 2),
+    "G9" to listOf(3, -1, 3, 2, 3, -1),
+    "A9" to listOf(-1, 0, 2, 4, 2, 3),
+    "Am9" to listOf(-1, 0, 2, 4, 1, 3),
+    "Em9" to listOf(0, 2, 2, 0, 3, 2),
+    "Bm7b5" to listOf(-1, 2, 3, 2, 3, -1),
+    "F#m7b5" to listOf(2, -1, 2, 2, 1, -1),
+    "Em7b5" to listOf(0, 1, 2, 0, 3, 0),
+    "Am7b5" to listOf(-1, 0, 1, 2, 1, 3),
+    "Dm7b5" to listOf(-1, -1, 0, 1, 1, 1),
+    "Gm7b5" to listOf(3, -1, 3, 3, 2, -1),
+    "Bdim7" to listOf(-1, 2, 3, 1, 3, -1),
+    "A#dim7" to listOf(-1, 1, 2, 0, 2, -1),
+    "Cdim7" to listOf(-1, 3, 4, 2, 4, -1),
+    "Ddim7" to listOf(-1, -1, 0, 1, 0, 1),
+    "Edim7" to listOf(0, 1, 2, 0, 2, 0),
+    "Gdim7" to listOf(3, 4, 5, 3, 5, 3),
+    "Caug" to listOf(-1, 3, 2, 1, 1, 0),
+    "Daug" to listOf(-1, -1, 0, 3, 3, 2),
+    "Eaug" to listOf(0, 3, 2, 1, 1, 0),
+    "Aaug" to listOf(-1, 0, 3, 2, 2, 1),
     "D/F#" to listOf(2, -1, 0, 2, 3, 2),
     "G/B" to listOf(-1, 2, 0, 0, 0, 3),
 )
@@ -148,60 +186,103 @@ private data class UkeMovableShape(
     val openPc: Int,
 )
 
-private fun movablePatterns(quality: ChordQuality): List<MovableShape> = when (quality) {
-    ChordQuality.MINOR -> listOf(
+private fun movablePatterns(family: ChordFamily): List<MovableShape> = when (family) {
+    ChordFamily.MINOR -> listOf(
         MovableShape(listOf(0, 2, 2, 0, 0, 0), 6),
         MovableShape(listOf(-1, 0, 2, 2, 1, 0), 5),
     )
-    ChordQuality.DOM7 -> listOf(
+    ChordFamily.DOM7 -> listOf(
         MovableShape(listOf(0, 2, 0, 1, 0, 0), 6),
         MovableShape(listOf(-1, 0, 2, 0, 2, 0), 5),
     )
-    ChordQuality.MIN7 -> listOf(
+    ChordFamily.MIN7 -> listOf(
         MovableShape(listOf(0, 2, 2, 0, 3, 0), 6),
         MovableShape(listOf(-1, 0, 2, 0, 1, 0), 5),
     )
-    ChordQuality.MAJ7 -> listOf(
+    ChordFamily.MAJ7 -> listOf(
         MovableShape(listOf(0, 2, 1, 1, 0, 0), 6),
         MovableShape(listOf(-1, 0, 2, 1, 2, 0), 5),
     )
-    ChordQuality.SUS4 -> listOf(
+    ChordFamily.SUS4 -> listOf(
         MovableShape(listOf(0, 2, 2, 2, 0, 0), 6),
         MovableShape(listOf(-1, 0, 2, 2, 3, 0), 5),
     )
-    ChordQuality.SUS2 -> listOf(
+    ChordFamily.SUS2 -> listOf(
         MovableShape(listOf(0, 2, 4, 4, 0, 0), 6),
     )
-    ChordQuality.DIM, ChordQuality.AUG -> emptyList()
-    ChordQuality.OTHER, ChordQuality.MAJOR -> listOf(
+    // Semidisminuido: la forma de Bm7b5, con la raíz en la 5.ª cuerda.
+    ChordFamily.HALF_DIM -> listOf(
+        MovableShape(listOf(-1, 0, 1, 0, 1, -1), 5),
+        MovableShape(listOf(0, -1, 0, 0, -1, -1), 6),
+    )
+    ChordFamily.DIM -> listOf(
+        MovableShape(listOf(-1, 0, 1, 2, 1, -1), 5),
+    )
+    ChordFamily.DIM7 -> listOf(
+        MovableShape(listOf(0, 1, 2, 0, 2, 0), 6),
+        MovableShape(listOf(-1, 0, 1, -1, 1, -1), 5),
+    )
+    ChordFamily.AUG -> listOf(
+        MovableShape(listOf(0, 3, 2, 1, 1, 0), 6),
+    )
+    ChordFamily.SIX -> listOf(
+        MovableShape(listOf(-1, 0, 2, 2, 2, 2), 5),
+    )
+    ChordFamily.MIN6 -> listOf(
+        MovableShape(listOf(-1, 0, 2, 2, 1, 2), 5),
+    )
+    ChordFamily.ADD9 -> listOf(
+        MovableShape(listOf(0, 2, 2, 1, 0, 2), 6),
+    )
+    ChordFamily.NINTH -> listOf(
+        MovableShape(listOf(0, 2, 0, 1, 0, 2), 6),
+    )
+    ChordFamily.MIN9 -> listOf(
+        MovableShape(listOf(-1, 0, 2, 4, 1, 3), 5),
+    )
+    ChordFamily.SIX_NINE -> listOf(
+        MovableShape(listOf(0, 2, 1, 1, 2, 2), 6),
+    )
+    ChordFamily.DOM7_SUS4 -> listOf(
+        MovableShape(listOf(0, 2, 0, 2, 0, 0), 6),
+        MovableShape(listOf(-1, 0, 2, 0, 3, 0), 5),
+    )
+    ChordFamily.MAJOR -> listOf(
         MovableShape(listOf(0, 2, 2, 1, 0, 0), 6),
         MovableShape(listOf(-1, 0, 2, 2, 2, 0), 5),
     )
 }
 
-private fun ukuleleMovablePatterns(quality: ChordQuality): List<UkeMovableShape> = when (quality) {
-    ChordQuality.MINOR -> listOf(
+private fun ukuleleMovablePatterns(family: ChordFamily): List<UkeMovableShape> = when (family) {
+    ChordFamily.MINOR, ChordFamily.MIN6, ChordFamily.MIN9 -> listOf(
         UkeMovableShape(listOf(0, -2, -2, -2), 0, 7), // forma de Am: 2-0-0-0
         UkeMovableShape(listOf(0, 3, 3, 3), 1, 0), // forma de Cm: 0-3-3-3
     )
-    ChordQuality.DOM7 -> listOf(
+    ChordFamily.DOM7, ChordFamily.DOM7_SUS4 -> listOf(
         UkeMovableShape(listOf(0, 0, 0, 1), 1, 0), // forma de C7: 0-0-0-1
         UkeMovableShape(listOf(0, 1, 0, 0), 3, 9), // forma de A7: 0-1-0-0
     )
-    ChordQuality.MIN7 -> listOf(
+    ChordFamily.MIN7, ChordFamily.HALF_DIM -> listOf(
         UkeMovableShape(listOf(0, 0, 0, 0), 3, 9), // Am7 transportable
     )
-    ChordQuality.MAJ7 -> listOf(
+    ChordFamily.MAJ7 -> listOf(
         UkeMovableShape(listOf(0, 0, 0, 2), 1, 0), // forma de Cmaj7
     )
-    ChordQuality.SUS4 -> listOf(
+    ChordFamily.SUS4 -> listOf(
         UkeMovableShape(listOf(0, 0, 1, 3), 1, 0), // forma de Csus4
     )
-    ChordQuality.SUS2 -> listOf(
+    ChordFamily.SUS2 -> listOf(
         UkeMovableShape(listOf(0, 2, 3, 3), 1, 0), // forma de Csus2
     )
-    ChordQuality.DIM, ChordQuality.AUG -> emptyList()
-    ChordQuality.OTHER, ChordQuality.MAJOR -> listOf(
+    // Disminuido: la forma de Cdim7 (1-3-2-3) sirve para las cuatro inversiones.
+    ChordFamily.DIM, ChordFamily.DIM7 -> listOf(
+        UkeMovableShape(listOf(1, 3, 2, 3), 1, 0),
+    )
+    ChordFamily.AUG -> listOf(
+        UkeMovableShape(listOf(1, 0, 0, 3), 1, 0), // forma de Caug
+    )
+    ChordFamily.SIX, ChordFamily.SIX_NINE, ChordFamily.ADD9, ChordFamily.NINTH,
+    ChordFamily.MAJOR -> listOf(
         UkeMovableShape(listOf(0, 0, 0, 3), 1, 0), // forma de C
         UkeMovableShape(listOf(0, 2, 3, 2), 0, 7), // forma de G
     )
@@ -227,32 +308,43 @@ fun shapeFor(name: String, instrument: Instrument = Instrument.GUITAR): ChordSha
         Instrument.GUITAR -> GUITAR_OPEN_SHAPES
         Instrument.UKULELE -> UKULELE_OPEN_SHAPES
     }
-    openShapes[canonical]?.let { frets ->
-        return ChordShape(canonical, frets, baseFretFor(frets), instrument)
+    // Los acordes con bajo (D/F#, G/B) tienen forma propia con ese bajo.
+    openShapes[parsed.original]?.let { shapeFrets ->
+        return ChordShape(canonical, shapeFrets, baseFretFor(shapeFrets), instrument)
+    }
+    openShapes[canonical]?.let { shapeFrets ->
+        return ChordShape(canonical, shapeFrets, baseFretFor(shapeFrets), instrument)
     }
 
+    val family = chordFamily(parsed)
     val candidates = when (instrument) {
-        Instrument.GUITAR -> movablePatterns(parsed.quality).mapNotNull { pattern ->
-            val fret = closedFretFor(parsed.root, pattern.openPc)
-            if (fret == 0) return@mapNotNull null
-            if (fret > 11) return@mapNotNull null
-            val frets = pattern.offsets.map { offset -> if (offset == MUTE) MUTE else offset + fret }
-            ChordShape(canonical, frets, baseFretFor(frets), instrument)
+        Instrument.GUITAR -> movablePatterns(family).mapNotNull { pattern ->
+            candidateShape(parsed.root, pattern.offsets, pattern.openPc, canonical, instrument)
         }
-        Instrument.UKULELE -> ukuleleMovablePatterns(parsed.quality).mapNotNull { pattern ->
-            val fret = closedFretFor(parsed.root, pattern.openPc)
-            if (fret == 0) return@mapNotNull null
-            if (fret > 11) return@mapNotNull null
-            val frets = pattern.offsets.map { offset -> if (offset == MUTE) MUTE else offset + fret }
-            // Las formas móviles no pueden bajar de la cejuela.
-            if (frets.any { it < MUTE }) return@mapNotNull null
-            ChordShape(canonical, frets, baseFretFor(frets), instrument)
+        Instrument.UKULELE -> ukuleleMovablePatterns(family).mapNotNull { pattern ->
+            candidateShape(parsed.root, pattern.offsets, pattern.openPc, canonical, instrument)
         }
     }
 
     return candidates.minByOrNull { shape ->
         shape.frets.filter { it > 0 }.minOrNull() ?: 99
     }
+}
+
+/** Coloca una forma móvil sobre la raíz del acorde, sin bajar de la cejuela. */
+private fun candidateShape(
+    rootPc: Int,
+    offsets: List<Int>,
+    openPc: Int,
+    canonical: String,
+    instrument: Instrument,
+): ChordShape? {
+    val fret = closedFretFor(rootPc, openPc)
+    if (fret > 11) return null
+    val frets = offsets.map { offset -> if (offset == MUTE) MUTE else offset + fret }
+    if (frets.any { it < MUTE }) return null
+    if (frets.none { it >= 0 }) return null
+    return ChordShape(canonical, frets, baseFretFor(frets), instrument)
 }
 
 /** Acordes que se tocan sin cejilla y son cómodos para principiantes. */

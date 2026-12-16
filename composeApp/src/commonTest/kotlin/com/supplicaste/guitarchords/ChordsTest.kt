@@ -184,6 +184,45 @@ class ChordsTest {
         assertEquals("Cmaj7", canonicalChordName("CM7"))
         assertEquals("Am7", canonicalChordName("Amin7"))
         assertEquals("Dsus4", canonicalChordName("Dsus4"))
+        assertEquals("F#m7b5", canonicalChordName("F#m7(b5)"))
+        assertEquals("C6/9", canonicalChordName("C6/9"))
+        assertEquals("A7sus4", canonicalChordName("A7(4)"))
+        assertEquals("Bdim7", canonicalChordName("B°7"))
+    }
+
+    @Test
+    fun dibuja_acordes_con_tensiones_y_poco_habituales() {
+        // Semidisminuido: forma abierta y forma móvil con la raíz en la 5.ª.
+        val halfDim = assertNotNull(shapeFor("F#m7b5"))
+        assertEquals(listOf(2, -1, 2, 2, 1, -1), halfDim.frets)
+        assertEquals("F#m7b5", halfDim.name)
+        assertNotNull(shapeFor("C#m7b5"))
+
+        // Sexta con novena: no hay forma abierta, pero sí transportable.
+        val sixNine = assertNotNull(shapeFor("C6/9"))
+        assertEquals("C6/9", sixNine.name)
+        assertTrue(sixNine.frets.any { it > 0 })
+
+        // Cejillas de séptima con cuarta, novenas y sextas.
+        assertEquals(listOf(-1, 0, 2, 0, 3, 0), assertNotNull(shapeFor("A7sus4")).frets)
+        assertEquals(listOf(-1, 3, 2, 3, 3, -1), assertNotNull(shapeFor("C9")).frets)
+        assertEquals(listOf(-1, 3, 2, 2, 1, 0), assertNotNull(shapeFor("C6")).frets)
+        assertNotNull(shapeFor("Em9"))
+        assertNotNull(shapeFor("Am6"))
+
+        // Disminuidos y aumentados, con su forma móvil.
+        assertNotNull(shapeFor("Bdim7"))
+        assertNotNull(shapeFor("F#dim"))
+        assertNotNull(shapeFor("Eaug"))
+        assertNotNull(shapeFor("A7(4)"))
+
+        // Acordes con bajo: usan su forma propia.
+        assertEquals(listOf(2, -1, 0, 2, 3, 2), assertNotNull(shapeFor("D/F#")).frets)
+
+        // En ukelele también hay diagrama para los mismos acordes.
+        assertNotNull(shapeFor("Bdim7", Instrument.UKULELE))
+        assertNotNull(shapeFor("Eaug", Instrument.UKULELE))
+        assertNotNull(shapeFor("F#m7b5", Instrument.UKULELE))
     }
 
     @Test

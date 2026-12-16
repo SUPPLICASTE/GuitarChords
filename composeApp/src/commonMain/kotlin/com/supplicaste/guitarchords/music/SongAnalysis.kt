@@ -111,7 +111,8 @@ internal fun capoScore(
 
 /**
  * Busca el traste de cejilla que permite tocar la canción con acordes más cómodos.
- */fun suggestCapo(
+ */
+fun suggestCapo(
     chordNames: List<String>,
     key: KeyGuess?,
     instrument: Instrument = Instrument.GUITAR,

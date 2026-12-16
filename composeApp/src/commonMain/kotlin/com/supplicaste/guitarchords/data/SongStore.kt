@@ -50,8 +50,14 @@ data class StoreData(
     val instrument: Instrument = Instrument.GUITAR,
 )
 
+/** Guarda y recupera los datos del usuario. Se puede sustituir por memoria en tests. */
+interface SongStorage {
+    fun load(): StoreData
+    fun save(data: StoreData)
+}
+
 /** Guarda los datos en un JSON dentro de la carpeta privada de la app. */
-class SongStore(directory: String = storageDir()) {
+class SongStore(directory: String = storageDir()) : SongStorage {
     private val fileSystem = FileSystem.SYSTEM
     private val dir: Path = directory.toPath()
     private val file: Path = dir / "guitarchords.json"
@@ -61,7 +67,7 @@ class SongStore(directory: String = storageDir()) {
         ignoreUnknownKeys = true
     }
 
-    fun load(): StoreData {
+    override fun load(): StoreData {
         return runCatching {
             if (!fileSystem.exists(file)) {
                 StoreData()
@@ -72,7 +78,7 @@ class SongStore(directory: String = storageDir()) {
         }.getOrDefault(StoreData())
     }
 
-    fun save(data: StoreData) {
+    override fun save(data: StoreData) {
         runCatching {
             fileSystem.createDirectories(dir)
             fileSystem.write(file) { writeUtf8(json.encodeToString(data)) }

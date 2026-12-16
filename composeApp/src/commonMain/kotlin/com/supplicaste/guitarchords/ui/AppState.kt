@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.supplicaste.guitarchords.data.ChordSheet
 import com.supplicaste.guitarchords.data.ChordsApi
+import com.supplicaste.guitarchords.data.ChordsSource
 import com.supplicaste.guitarchords.data.HistorySong
 import com.supplicaste.guitarchords.data.MonthlyRecap
 import com.supplicaste.guitarchords.data.ResolvedSearch
@@ -12,6 +13,7 @@ import com.supplicaste.guitarchords.data.SOURCE_FREE_CHORDS
 import com.supplicaste.guitarchords.data.SavedSong
 import com.supplicaste.guitarchords.data.SearchLogEntry
 import com.supplicaste.guitarchords.data.SongSearchResult
+import com.supplicaste.guitarchords.data.SongStorage
 import com.supplicaste.guitarchords.data.SongStore
 import com.supplicaste.guitarchords.data.buildHistory
 import com.supplicaste.guitarchords.data.buildRecap
@@ -44,8 +46,8 @@ data class OpenSong(
 
 class AppState(
     private val scope: CoroutineScope,
-    private val api: ChordsApi = ChordsApi(),
-    private val store: SongStore = SongStore(),
+    private val api: ChordsSource = ChordsApi(),
+    private val store: SongStorage = SongStore(),
 ) {
     private var data by mutableStateOf(store.load())
 

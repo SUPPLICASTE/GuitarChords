@@ -58,6 +58,17 @@ private val json = Json {
     coerceInputValues = true
 }
 
+/** Lo que la app necesita de una fuente de acordes. Permite simularla en los tests. */
+interface ChordsSource {
+    suspend fun resolveSearch(input: String): ResolvedSearch
+    suspend fun search(query: String, limit: Int = 20): List<SongSearchResult>
+    suspend fun searchLaCuerda(query: String, limit: Int = 20): List<SongSearchResult>
+    suspend fun searchAcordesWeb(query: String, limit: Int = 20): List<SongSearchResult>
+    suspend fun searchChordU(query: String, limit: Int = 20): List<SongSearchResult>
+    suspend fun chordUYouTube(videoId: String, resolved: ResolvedSearch): List<SongSearchResult>
+    suspend fun loadSheet(result: SongSearchResult): ChordSheet
+}
+
 /** Cliente de la API pública de free-chords.com (gratuita y sin clave). */
 class ChordsApi(
     private val client: HttpClient = HttpClient(createHttpEngine()) {
@@ -67,9 +78,9 @@ class ChordsApi(
             socketTimeoutMillis = 20_000
         }
     },
-) {
+) : ChordsSource {
 
-    suspend fun search(query: String, limit: Int = 20): List<SongSearchResult> {
+    override suspend fun search(query: String, limit: Int): List<SongSearchResult> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return emptyList()
 
@@ -117,7 +128,7 @@ class ChordsApi(
         emptyList()
     }
 
-    suspend fun searchLaCuerda(query: String, limit: Int = 20): List<SongSearchResult> {
+    override suspend fun searchLaCuerda(query: String, limit: Int): List<SongSearchResult> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return emptyList()
         val url = URLBuilder("$LACUERDA_BASE/busca.php").apply {
@@ -128,7 +139,7 @@ class ChordsApi(
         return parseLaCuerdaSearch(body).take(limit)
     }
 
-    suspend fun searchAcordesWeb(query: String, limit: Int = 20): List<SongSearchResult> {
+    override suspend fun searchAcordesWeb(query: String, limit: Int): List<SongSearchResult> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return emptyList()
         val url = URLBuilder("$ACORDESWEB_BASE/buscar.php").apply {
@@ -138,7 +149,7 @@ class ChordsApi(
         return parseAcordesWebSearch(body).take(limit)
     }
 
-    suspend fun searchChordU(query: String, limit: Int = 20): List<SongSearchResult> {
+    override suspend fun searchChordU(query: String, limit: Int): List<SongSearchResult> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return emptyList()
         val url = URLBuilder("$CHORDU_BASE/search").apply {
@@ -152,7 +163,7 @@ class ChordsApi(
      * ChordU genera una hoja para cada vídeo de YouTube. Se usa como último
      * recurso cuando las fuentes con tablaturas escritas no tienen la canción.
      */
-    suspend fun chordUYouTube(
+    override suspend fun chordUYouTube(
         videoId: String,
         resolved: ResolvedSearch,
     ): List<SongSearchResult> {
@@ -180,7 +191,7 @@ class ChordsApi(
     }
 
     /** Carga la hoja según la fuente del resultado. */
-    suspend fun loadSheet(result: SongSearchResult): ChordSheet = when (result.source) {
+    override suspend fun loadSheet(result: SongSearchResult): ChordSheet = when (result.source) {
         SOURCE_LACUERDA -> {
             val html = fetchHtml(result.url) ?: error("No se pudo cargar LaCuerda.net")
             parseLaCuerdaSheet(html, result.url, result.song, result.artist)
@@ -218,7 +229,7 @@ class ChordsApi(
      * la más general, junto con la canción y el artista detectados.
      * Acepta enlaces de YouTube/Spotify dentro de cualquier texto.
      */
-    suspend fun resolveSearch(input: String): ResolvedSearch {
+    override suspend fun resolveSearch(input: String): ResolvedSearch {
         val text = input.trim()
         if (text.isEmpty()) return ResolvedSearch(emptyList())
 

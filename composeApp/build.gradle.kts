@@ -1,5 +1,6 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.time.Duration
 import java.util.Properties
 
 plugins {
@@ -97,8 +98,8 @@ android {
         applicationId = "com.supplicaste.guitarchords"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.4.0"
+        versionCode = 7
+        versionName = "1.5.0"
     }
 
     sourceSets["main"].manifest.srcFile("src/androidMain/AndroidManifest.xml")
@@ -144,7 +145,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.AppImage, TargetFormat.Exe)
             packageName = "GuitarChords"
-            packageVersion = "1.4.0"
+            packageVersion = "1.5.0"
             description = "Acordes y punteos de guitarra y ukelele para tus canciones."
             vendor = "SUPPLICASTE"
             copyright = "© 2026 SUPPLICASTE"
@@ -157,5 +158,13 @@ compose.desktop {
                 upgradeUuid = "2A4166D5-1EAA-4EFA-8064-DA78644A1473"
             }
         }
+    }
+}
+
+// Los tests de red de las fuentes solo se activan con -Psmoke=true.
+tasks.withType<Test>().configureEach {
+    if (project.hasProperty("smoke")) {
+        systemProperty("guitarchords.smoke", "true")
+        timeout.set(Duration.ofMinutes(15))
     }
 }

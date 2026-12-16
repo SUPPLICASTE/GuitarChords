@@ -98,6 +98,9 @@ Requisitos: JDK 17 y Android SDK 36.
 # Tests de la lógica
 .\gradlew.bat :composeApp:desktopTest
 
+# Comprobar que las cuatro fuentes de acordes siguen respondiendo (necesita red)
+.\gradlew.bat :composeApp:desktopTest -Psmoke=true --tests "*SourceSmokeTest*"
+
 # APK de depuración
 .\gradlew.bat :composeApp:assembleDebug
 
@@ -113,11 +116,15 @@ Requisitos: JDK 17 y Android SDK 36.
 
 La versión de Windows queda en
 `composeApp\build\compose\binaries\main\app\GuitarChords\`, el instalador en
-`composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.4.0.exe` y el APK en
+`composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.5.0.exe` y el APK en
 `composeApp\build\outputs\apk\`.
 
 El flujo de GitHub Actions (`.github/workflows/build.yml`) ejecuta todos estos pasos
 (tests, APK, instalador EXE, ZIP y artefactos) en cada push a `main` o tag `v*`.
+
+Cada lunes, el flujo `.github/workflows/sources.yml` comprueba que free-chords.com,
+LaCuerda.net, AcordesWeb y ChordU siguen devolviendo acordes. Si alguna cambia su HTML,
+el test falla y se abre un aviso en el repositorio.
 
 ### Si la carpeta del proyecto tiene tildes
 
@@ -135,6 +142,12 @@ subst P: /D
 ```
 
 ## Versión
+
+1.5.0 — diagramas para acordes poco habituales: semidisminuidos (F#m7b5), sextas y
+sextas con novena (C6, C6/9), novenas (C9, Am9), séptimas con cuarta (A7sus4, A7(4)),
+disminuidos con séptima (Bdim7) y aumentados (Eaug), tanto en guitarra como en ukelele.
+La búsqueda, las hojas guardadas y la caché de sesión tienen ahora tests automáticos,
+y un flujo semanal comprueba que las cuatro fuentes de acordes siguen respondiendo.
 
 1.4.0 — puedes subir o bajar el tono de cualquier canción y fijar la cejilla a mano sin
 salir de la hoja; los acordes, los diagramas y el tono se recalculan al momento. Las

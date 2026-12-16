@@ -1,0 +1,61 @@
+name: Fuentes de acordes
+
+# Comprueba cada semana que free-chords.com, LaCuerda.net, AcordesWeb y ChordU
+# siguen devolviendo canciones y acordes. Si alguna cambia su HTML, el test
+# falla y se abre un aviso.
+on:
+  schedule:
+    - cron: "0 6 * * 1" # todos los lunes a las 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  fuentes:
+    name: Comprobar las cuatro fuentes
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Preparar JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Preparar Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Test de red de las fuentes
+        shell: pwsh
+        run: |
+          .\gradlew.bat :composeApp:desktopTest -Psmoke=true `
+            --tests "com.supplicaste.guitarchords.SourceSmokeTest" --console=plain
+
+      - name: Abrir un aviso si alguna fuente ha cambiado
+        if: failure()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $title = "Una fuente de acordes ha cambiado"
+          $run = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          $body = @"
+          El test de red de las fuentes ha fallado: $run
+
+          Puede que alguna web haya cambiado su HTML o que no responda. Revisa
+          `composeApp/src/commonMain/kotlin/com/supplicaste/guitarchords/data/ExternalChords.kt`
+          y el resultado del test `SourceSmokeTest`.
+          "@
+          $existing = gh issue list --state open --search "Una fuente de acordes ha cambiado" `
+            --json number --jq ".[0].number"
+          if ($existing) {
+            gh issue comment $existing --body $body
+          } else {
+            gh issue create --title $title --body $body
+          }
