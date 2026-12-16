@@ -20,6 +20,11 @@ Sin cuentas, sin anuncios y sin subir tus datos a ningún sitio.
   cada acorde y ritmos de rasgueo sugeridos.
 - **Punteo**: patrones de arpegio (básico, descendente, Travis, vals) dibujados en
   tablatura sobre los acordes de la canción, más un enlace a la tablatura completa.
+- **Exportar MusicXML**: guarda la canción abierta como partitura MusicXML 4.0
+  (`.musicxml`) con tablatura para guitarra o ukelele, acordes con su diagrama y la
+  letra, lista para abrir en MuseScore, Guitar Pro, TuxGuitar u otros programas.
+  En Android se elige la carpeta con el selector del sistema; en Windows, con el
+  diálogo de guardar archivo.
 - **Historial**: canciones abiertas sin repetidos; si una canción se busca varias veces,
   cuenta y aparece una sola vez. En la búsqueda también salen las últimas canciones.
 - **Guardadas**: todas las canciones que guardes, con su tonalidad y su cejilla. Se
@@ -77,6 +82,7 @@ composeApp/src/
 │   │   ├── ChordShapes.kt     # Formas de acorde y cejillas por instrumento
 │   │   ├── SongAnalysis.kt    # Tonalidad, cejilla y afinación
 │   │   ├── Picking.kt         # Patrones de punteo y tablatura
+│   │   ├── MusicXml.kt        # Exportación a MusicXML 4.0
 │   │   └── Sheet.kt           # Hoja de acordes y plan de la canción
 │   ├── ui/
 │   │   ├── AppState.kt
@@ -116,7 +122,7 @@ Requisitos: JDK 17 y Android SDK 36.
 
 La versión de Windows queda en
 `composeApp\build\compose\binaries\main\app\GuitarChords\`, el instalador en
-`composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.5.0.exe` y el APK en
+`composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.6.0.exe` y el APK en
 `composeApp\build\outputs\apk\`.
 
 El flujo de GitHub Actions (`.github/workflows/build.yml`) ejecuta todos estos pasos
@@ -142,6 +148,11 @@ subst P: /D
 ```
 
 ## Versión
+
+1.6.0 — exporta la canción abierta a MusicXML 4.0 (`.musicxml`): una parte de
+tablatura para guitarra o ukelele con un compás por acorde, el patrón de punteo, los
+símbolos de acorde con su diagrama, las secciones y la letra. Se guarda donde elija el
+usuario con el selector de documentos de Android o el diálogo de archivo de Windows.
 
 1.5.0 — diagramas para acordes poco habituales: semidisminuidos (F#m7b5), sextas y
 sextas con novena (C6, C6/9), novenas (C9, Am9), séptimas con cuarta (A7sus4, A7(4)),

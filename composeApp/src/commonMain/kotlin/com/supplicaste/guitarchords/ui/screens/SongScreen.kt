@@ -104,6 +104,12 @@ fun SongScreen(state: AppState, open: OpenSong) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            TextButton(
+                onClick = state::exportMusicXml,
+                enabled = open.plan != null && !state.exporting,
+            ) {
+                Text("MusicXML")
+            }
             IconButton(onClick = state::toggleSaveCurrent) {
                 val saved = state.isCurrentSaved()
                 Icon(
@@ -159,7 +165,12 @@ fun SongScreen(state: AppState, open: OpenSong) {
             }
 
             if (tabIndex == 0) {
-                ChordsTab(open = open, plan = plan) { zoomChord = it }
+                ChordsTab(
+                    open = open,
+                    plan = plan,
+                    exporting = state.exporting,
+                    onExport = state::exportMusicXml,
+                ) { zoomChord = it }
             } else {
                 PickingTab(
                     open = open,
@@ -199,7 +210,13 @@ fun SongScreen(state: AppState, open: OpenSong) {
 }
 
 @Composable
-private fun ChordsTab(open: OpenSong, plan: SongPlan, onZoom: (String) -> Unit) {
+private fun ChordsTab(
+    open: OpenSong,
+    plan: SongPlan,
+    exporting: Boolean,
+    onExport: () -> Unit,
+    onZoom: (String) -> Unit,
+) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
@@ -243,6 +260,25 @@ private fun ChordsTab(open: OpenSong, plan: SongPlan, onZoom: (String) -> Unit) 
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+
+        item {
+            SectionCard(title = "Exportar partitura") {
+                Text(
+                    text = "Guarda la canción en formato MusicXML (tablatura con acordes, " +
+                        "diagramas y letra) para abrirla en MuseScore, Guitar Pro, TuxGuitar " +
+                        "u otros programas de partituras.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = onExport,
+                    enabled = !exporting,
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text(if (exporting) "Exportando…" else "Exportar MusicXML")
+                }
             }
         }
 

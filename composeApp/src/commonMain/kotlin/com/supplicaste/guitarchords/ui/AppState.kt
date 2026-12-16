@@ -23,13 +23,16 @@ import com.supplicaste.guitarchords.data.songResultKey
 import com.supplicaste.guitarchords.music.Instrument
 import com.supplicaste.guitarchords.music.SheetLine
 import com.supplicaste.guitarchords.music.SongPlan
+import com.supplicaste.guitarchords.music.buildMusicXml
 import com.supplicaste.guitarchords.music.buildSongPlan
 import com.supplicaste.guitarchords.music.extractChords
+import com.supplicaste.guitarchords.music.musicXmlFileName
 import com.supplicaste.guitarchords.music.parseSheet
 import com.supplicaste.guitarchords.music.prefersFlatNotation
 import com.supplicaste.guitarchords.music.transposeChord
 import com.supplicaste.guitarchords.music.transposeSheetLines
 import com.supplicaste.guitarchords.platform.nowMillis
+import com.supplicaste.guitarchords.platform.saveMusicXml
 import com.supplicaste.guitarchords.platform.utcOffsetMinutes
 import com.supplicaste.guitarchords.util.shiftMonth
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +66,8 @@ class AppState(
     var recapMonth by mutableStateOf(currentMonthKey())
     var recapPrompt by mutableStateOf<MonthlyRecap?>(null)
     var message by mutableStateOf<String?>(null)
+    var exporting by mutableStateOf(false)
+        private set
 
     /** Semitonos que el usuario ha subido o bajado la canción. */
     var transposeSteps by mutableStateOf(0)
@@ -359,6 +364,47 @@ class AppState(
 
     fun closeSong() {
         selected = null
+    }
+
+    private fun currentTitle(): String =
+        selected?.let { it.result.song.ifBlank { it.sheet?.song.orEmpty() } }
+            .orEmpty()
+            .ifBlank { "Canción" }
+
+    private fun currentArtist(): String =
+        selected?.let { it.result.artist.ifBlank { it.sheet?.artist.orEmpty() } }.orEmpty()
+
+    /** Nombre sugerido para la partitura MusicXML de la canción abierta. */
+    fun currentMusicXmlFileName(): String = musicXmlFileName(currentTitle(), currentArtist())
+
+    /** Partitura MusicXML de la canción abierta, o null si todavía no hay plan. */
+    fun currentMusicXml(): String? {
+        val open = selected ?: return null
+        val plan = open.plan ?: return null
+        return buildMusicXml(
+            title = currentTitle(),
+            artist = currentArtist(),
+            lines = open.lines,
+            instrument = plan.instrument,
+            plan = plan,
+        )
+    }
+
+    /** Pide dónde guardar la partitura MusicXML de la canción abierta. */
+    fun exportMusicXml() {
+        if (exporting) return
+        val xml = currentMusicXml() ?: return
+        val fileName = currentMusicXmlFileName()
+        exporting = true
+        scope.launch {
+            try {
+                message = saveMusicXml(fileName, xml) ?: "Exportación cancelada"
+            } catch (throwable: Throwable) {
+                message = "No se pudo exportar la partitura"
+            } finally {
+                exporting = false
+            }
+        }
     }
 
     private fun registerOpen(result: SongSearchResult) {

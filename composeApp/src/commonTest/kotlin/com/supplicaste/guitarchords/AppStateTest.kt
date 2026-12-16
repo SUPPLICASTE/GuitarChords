@@ -292,4 +292,21 @@ class AppStateTest {
         assertEquals(1, source.sheetLoads)
         assertNotNull(app.selected)
     }
+
+    @Test
+    fun prepara_la_partitura_musicxml_de_la_cancion_abierta() {
+        val app = state(FakeSource(sheet = sampleSheet()))
+        assertNull(app.currentMusicXml())
+
+        app.openSong(sampleResult())
+        app.transposeBy(2)
+
+        val xml = assertNotNull(app.currentMusicXml())
+        assertTrue(xml.contains("<score-partwise version=\"4.0\">"))
+        assertTrue(xml.contains("<kind>major</kind>"))
+        assertTrue(xml.contains("<kind text=\"m\">minor</kind>"))
+        assertTrue(xml.contains("<words>Cuando la noche cae sobre la ciudad</words>"))
+        assertEquals("Tristeza - Los Rivera.musicxml", app.currentMusicXmlFileName())
+        assertFalse(app.exporting)
+    }
 }

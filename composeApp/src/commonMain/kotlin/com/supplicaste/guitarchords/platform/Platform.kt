@@ -24,3 +24,9 @@ expect fun nowMillis(): Long
  * Descripción corta de la plataforma, para la pantalla de ajustes.
  */
 expect fun platformLabel(): String
+
+/**
+ * Pide al usuario dónde guardar una partitura MusicXML y escribe [content].
+ * Devuelve el mensaje para mostrar o null si el usuario cancela.
+ */
+expect suspend fun saveMusicXml(fileName: String, content: String): String?
