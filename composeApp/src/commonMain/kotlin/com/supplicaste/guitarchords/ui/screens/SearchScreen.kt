@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.supplicaste.guitarchords.data.SongSearchResult
 import com.supplicaste.guitarchords.data.sourceDisplayName
+import com.supplicaste.guitarchords.platform.openInBrowser
 import com.supplicaste.guitarchords.ui.AppState
 import com.supplicaste.guitarchords.ui.components.InfoPill
 import com.supplicaste.guitarchords.ui.components.InstrumentSelector
@@ -114,12 +116,18 @@ fun SearchScreen(state: AppState) {
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                 ) {
-                    Text(
-                        text = message,
-                        modifier = Modifier.padding(14.dp),
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = message,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        state.missingVideoUrl?.let { videoUrl ->
+                            TextButton(onClick = { openInBrowser(videoUrl) }) {
+                                Text("Abrir el vídeo en YouTube")
+                            }
+                        }
+                    }
                 }
             }
         }

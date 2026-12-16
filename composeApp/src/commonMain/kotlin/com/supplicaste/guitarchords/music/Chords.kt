@@ -98,11 +98,20 @@ fun qualityOf(suffix: String): ChordQuality {
     }
 }
 
+/** Inicio válido de la cualidad de un acorde: m, maj, sus, add, 7… */
+internal val CHORD_SUFFIX_START =
+    Regex("^(m|maj|min|mi|dim|aug|sus|add|alt|°|º|ø|\\+|\\-|[0-9]|\\(|#|b|/)")
+
 fun isChordToken(token: String): Boolean {
     val t = token.trim().trimEnd(',', '.', '|', ':', ';', '(', ')')
     if (t.isEmpty()) return false
     if (t.equals("N.C.", ignoreCase = true)) return false
-    return parseChordName(t) != null
+    // Los acordes escriben la nota en mayúscula: «Cuidado» o «de» no son acordes.
+    if (t[0] !in 'A'..'G') return false
+    val parsed = parseChordName(t) ?: return false
+    val suffix = parsed.suffix
+    if (suffix.isEmpty()) return true
+    return CHORD_SUFFIX_START.containsMatchIn(suffix.lowercase())
 }
 
 fun transposeChord(name: String, semitones: Int, preferFlat: Boolean = false): String {

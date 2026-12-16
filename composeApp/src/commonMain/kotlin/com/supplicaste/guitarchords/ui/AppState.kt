@@ -51,6 +51,7 @@ class AppState(
     var results by mutableStateOf<List<SongSearchResult>>(emptyList())
     var searching by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
+    var missingVideoUrl by mutableStateOf<String?>(null)
     var selected by mutableStateOf<OpenSong?>(null)
     var loadingSheet by mutableStateOf(false)
     var savedFilter by mutableStateOf("")
@@ -107,6 +108,7 @@ class AppState(
         query = input
         searching = true
         error = null
+        missingVideoUrl = null
         scope.launch {
             try {
                 val resolved = api.resolveSearch(input)
@@ -135,8 +137,14 @@ class AppState(
                     found = searchSource(attempts, resolved) { api.searchChordU(it) }
                 }
                 results = found
+                val videoUrl = resolved.videoId?.let { "https://www.youtube.com/watch?v=$it" }
+                missingVideoUrl = if (found.isEmpty()) videoUrl else null
                 error = when {
                     found.isNotEmpty() -> null
+                    videoUrl != null ->
+                        "ChordU todavía no tiene acordes generados para este vídeo y las demás " +
+                            "fuentes no tienen la canción. Puedes abrir el vídeo o buscar la " +
+                            "canción por su nombre."
                     resolved.songTitle != null && !resolved.artist.isNullOrBlank() ->
                         "No encontramos acordes de «${resolved.songTitle}» de ${resolved.artist} " +
                             "en free-chords.com, LaCuerda.net, AcordesWeb ni ChordU. " +
@@ -183,8 +191,15 @@ class AppState(
                 selected = OpenSong(result = result, sheet = sheet, plan = plan, lines = lines)
                 registerOpen(result)
             } catch (throwable: Throwable) {
-                selected = null
-                error = "No se pudo cargar la canción. Inténtalo otra vez."
+                val cached = cachedSavedFor(result)
+                if (cached != null) {
+                    openCached(result, cached)
+                    message = "Sin conexión: mostrando la copia guardada"
+                    error = null
+                } else {
+                    selected = null
+                    error = "No se pudo cargar la canción. Inténtalo otra vez."
+                }
             } finally {
                 loadingSheet = false
             }
@@ -192,16 +207,52 @@ class AppState(
     }
 
     fun openSaved(saved: SavedSong) {
-        openSong(
-            SongSearchResult(
-                tabId = saved.tabId,
-                song = saved.title,
-                artist = saved.artist,
-                contentType = "chord",
-                url = saved.url,
-                source = saved.source,
-            ),
+        val result = SongSearchResult(
+            tabId = saved.tabId,
+            song = saved.title,
+            artist = saved.artist,
+            contentType = "chord",
+            url = saved.url,
+            source = saved.source,
         )
+        if (saved.content.isNotBlank()) {
+            loadingSheet = false
+            error = null
+            openCached(result, saved)
+        } else {
+            openSong(result)
+        }
+    }
+
+    private fun cachedSavedFor(result: SongSearchResult): SavedSong? {
+        val source = result.source.ifBlank { SOURCE_FREE_CHORDS }
+        val key = songResultKey(source, result.tabId, result.url)
+        return data.saved.firstOrNull {
+            it.content.isNotBlank() && songResultKey(it.source, it.tabId, it.url) == key
+        }
+    }
+
+    /** Abre una canción guardada usando la copia del texto, sin pedir nada a la red. */
+    private fun openCached(result: SongSearchResult, saved: SavedSong) {
+        val content = saved.content
+        val lines = parseSheet(content)
+        val sheet = ChordSheet(
+            tabId = saved.tabId,
+            song = saved.title,
+            artist = saved.artist,
+            content = content,
+            plainText = content,
+            chords = extractChords(lines),
+            url = saved.url,
+            source = saved.source,
+        )
+        selected = OpenSong(
+            result = result.copy(url = result.url.ifBlank { saved.url }, source = saved.source),
+            sheet = sheet,
+            plan = buildSongPlan(sheet.chords, data.instrument),
+            lines = lines,
+        )
+        registerOpen(result)
     }
 
     fun openHistory(song: HistorySong) {
@@ -283,6 +334,9 @@ class AppState(
                     savedAt = at,
                     lastOpenedAt = at,
                     source = source,
+                    content = current.sheet?.content.orEmpty().ifBlank {
+                        current.sheet?.plainText.orEmpty()
+                    },
                 ),
             )
         }

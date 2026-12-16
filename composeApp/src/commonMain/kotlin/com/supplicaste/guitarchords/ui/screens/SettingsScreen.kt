@@ -113,6 +113,9 @@ fun SettingsScreen(state: AppState) {
                 Text(
                     text = "Se busca primero en free-chords.com. Si no tiene la canción, " +
                         "la app prueba con LaCuerda.net, AcordesWeb y ChordU. " +
+                        "También entiende acordes en notación española (DO, REm, SOL). " +
+                        "Las canciones que guardas incluyen una copia del texto para " +
+                        "abrirlas sin conexión. " +
                         "La letra y los acordes pertenecen a sus autores y comunidades; " +
                         "la app solo los muestra para uso personal y enlaza a la página original.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -136,7 +139,7 @@ fun SettingsScreen(state: AppState) {
 
         item {
             SectionCard(title = "Acerca de") {
-                Text("GuitarChords 1.2.0", style = MaterialTheme.typography.bodyLarge)
+                Text("GuitarChords 1.3.0", style = MaterialTheme.typography.bodyLarge)
                 Text(
                     text = platformLabel(),
                     style = MaterialTheme.typography.bodySmall,

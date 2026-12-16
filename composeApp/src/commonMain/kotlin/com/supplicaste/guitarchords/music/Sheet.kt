@@ -7,6 +7,89 @@ data class SheetLine(val text: String, val kind: SheetLineKind)
 private val SECTION_REGEX = Regex("^\\[(.+)]$")
 private val REPEAT_TOKENS = setOf("x2", "x3", "x4", "x5", "x6", "|", "||", "%", "(x2)", "(x3)", "(x4)")
 
+/**
+ * Notación latina que usan muchas hojas en español: DO, REm, SOL#.
+ * Se convierte a la notación inglesa que entiende el resto de la app.
+ */
+private val LATIN_ROOTS = listOf(
+    "SOL" to "G",
+    "DO" to "C",
+    "RE" to "D",
+    "MI" to "E",
+    "FA" to "F",
+    "LA" to "A",
+    "SI" to "B",
+)
+
+/** Letras que pueden aparecer en la parte de cualidad de un acorde (m, maj, sus, add…). */
+private val SUFFIX_CHARS = "mindaugsjalt°ºø+-#b()/".toSet()
+
+private val TOKEN_REGEX = Regex("[^\\s]+")
+
+private fun isBareLatinNote(token: String): Boolean =
+    LATIN_ROOTS.any { it.first == token }
+
+private fun convertLatinPart(part: String, allowSuffix: Boolean): String? {
+    val root = LATIN_ROOTS.firstOrNull { part.startsWith(it.first) } ?: return null
+    var rest = part.substring(root.first.length)
+    var accidental = ""
+    if (rest.startsWith("#") || rest.startsWith("b")) {
+        accidental = rest.substring(0, 1)
+        rest = rest.substring(1)
+    }
+    if (rest.isNotEmpty()) {
+        if (!allowSuffix) return null
+        if (!CHORD_SUFFIX_START.containsMatchIn(rest.lowercase())) return null
+        if (!rest.all { ch -> ch.isDigit() || ch.lowercaseChar() in SUFFIX_CHARS }) return null
+    }
+    return root.second + accidental + rest
+}
+
+/**
+ * Convierte un acorde latino (DO, REm, SOL#7, DO/MI) a notación inglesa.
+ * Devuelve null si el acorde ya está en notación inglesa o no es un acorde.
+ */
+fun latinChordToEnglish(token: String): String? {
+    val core = token.trimEnd(',', ';', '.', ':', '|')
+    val tail = token.substring(core.length)
+    if (core.isEmpty()) return null
+    // Un acorde inglés correcto no se toca: «Fadd9» no debe volverse «Fdd9».
+    if (isChordToken(core)) return null
+    val slash = core.indexOf('/')
+    val base = if (slash >= 0) core.substring(0, slash) else core
+    val bass = if (slash >= 0) core.substring(slash + 1) else null
+    if (bass != null && bass.isEmpty()) return null
+    val englishBase = convertLatinPart(base, allowSuffix = true) ?: return null
+    val englishBass = if (bass == null) {
+        null
+    } else {
+        convertLatinPart(bass, allowSuffix = false) ?: return null
+    }
+    return (if (englishBass == null) englishBase else "$englishBase/$englishBass") + tail
+}
+
+/**
+ * Devuelve la línea con los acordes latinos pasados a notación inglesa, o null si
+ * la línea no es una línea de acordes (por ejemplo, si es letra).
+ */
+private fun convertLatinChordLine(line: String): String? {
+    val tokens = line.split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (tokens.isEmpty()) return null
+    val resolved = tokens.map { latinChordToEnglish(it) ?: it }
+    if (resolved == tokens) return null
+    // «LA LA LA» es letra, no acordes: una nota suelta y repetida no basta.
+    if (tokens.all { isBareLatinNote(it) } && (tokens.size < 2 || tokens.distinct().size < 2)) {
+        return null
+    }
+    if (!resolved.all { isChordToken(it) || it in REPEAT_TOKENS }) return null
+    if (!resolved.any { isChordToken(it) }) return null
+    // Se rellena con espacios para que los acordes sigan alineados con la letra.
+    return TOKEN_REGEX.replace(line) { match ->
+        val original = match.value
+        latinChordToEnglish(original)?.padEnd(original.length) ?: original
+    }.trimEnd()
+}
+
 private fun cleanTags(line: String): String = line
     .replace("[ch]", "")
     .replace("[/ch]", "")
@@ -31,12 +114,14 @@ fun parseSheet(raw: String): List<SheetLine> {
                 result += SheetLine(section, SheetLineKind.SECTION)
             }
             else -> {
-                val tokens = trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
+                val latinLine = convertLatinChordLine(trimmed)
+                val checked = latinLine ?: trimmed
+                val tokens = checked.split(Regex("\\s+")).filter { it.isNotBlank() }
                 val chordTokens = tokens.filter { isChordToken(it) || it in REPEAT_TOKENS }
                 val isChordLine = tokens.isNotEmpty() && chordTokens.size == tokens.size &&
                     tokens.any { isChordToken(it) }
                 result += SheetLine(
-                    text = trimmed,
+                    text = if (isChordLine) checked else trimmed,
                     kind = if (isChordLine) SheetLineKind.CHORDS else SheetLineKind.LYRICS,
                 )
             }

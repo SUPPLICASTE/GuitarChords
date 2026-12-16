@@ -26,6 +26,8 @@ data class SavedSong(
     val lastOpenedAt: Long = 0,
     val openCount: Int = 1,
     val source: String = SOURCE_FREE_CHORDS,
+    /** Copia del texto de la hoja para poder abrirla sin conexión. */
+    val content: String = "",
 )
 
 @Serializable

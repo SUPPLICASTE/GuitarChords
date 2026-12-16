@@ -633,4 +633,78 @@ class ChordsTest {
             ),
         )
     }
+
+    @Test
+    fun convierte_notacion_latina_en_lineas_de_acordes() {
+        val lines = parseSheet(
+            """
+            DO REm SOL
+            Cuidado con el corazón
+            LA LA LA
+            SIb DO#m FA#7
+            SOLO MILAGRO
+            """.trimIndent(),
+        )
+
+        assertEquals(SheetLineKind.CHORDS, lines[0].kind)
+        assertEquals(SheetLineKind.LYRICS, lines[1].kind)
+        assertEquals("Cuidado con el corazón", lines[1].text)
+
+        // «LA LA LA» es letra, no cuatro acordes de La.
+        assertEquals(SheetLineKind.LYRICS, lines[2].kind)
+        assertEquals("LA LA LA", lines[2].text)
+
+        assertEquals(SheetLineKind.CHORDS, lines[3].kind)
+        // Palabras que empiezan por una nota no se convierten en acordes.
+        assertEquals(SheetLineKind.LYRICS, lines[4].kind)
+
+        val chords = extractChords(lines)
+        assertTrue(chords.containsAll(listOf("C", "Dm", "G", "C#m", "F#7")))
+        // Los bemoles se muestran con sostenidos: SIb → A#.
+        assertTrue(chords.any { it == "A#" || it == "Bb" })
+        assertEquals(6, chords.size)
+    }
+
+    @Test
+    fun respeta_los_acordes_ingleses_y_el_bajo_latino() {
+        val english = parseSheet("Fadd9 F G7")
+        assertEquals(SheetLineKind.CHORDS, english.first().kind)
+        assertEquals("Fadd9 F G7", english.first().text)
+
+        val latin = parseSheet("DO/MI LAm/DO")
+        assertEquals(SheetLineKind.CHORDS, latin.first().kind)
+        assertTrue(latin.first().text.contains("C/E"))
+        assertTrue(latin.first().text.contains("Am/C"))
+        // extractChords usa la raíz y la cualidad: el bajo se mantiene en el texto.
+        assertTrue(extractChords(latin).containsAll(listOf("C", "Am")))
+    }
+
+    @Test
+    fun guarda_el_texto_de_la_hoja_para_abrir_sin_conexion() {
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val data = StoreData(
+            saved = listOf(
+                SavedSong(
+                    id = "1",
+                    tabId = 0,
+                    title = "Tristeza",
+                    artist = "Joselo",
+                    url = "https://acordesweb.com/cancion/joselo/tristeza",
+                    source = "acordesweb.com",
+                    content = "DO REm SOL\nYa no sé qué hacer",
+                ),
+            ),
+        )
+        val back = json.decodeFromString<StoreData>(json.encodeToString(data))
+        assertEquals("DO REm SOL\nYa no sé qué hacer", back.saved.first().content)
+        assertEquals(
+            listOf("C", "Dm", "G"),
+            extractChords(parseSheet(back.saved.first().content)),
+        )
+
+        val old = json.decodeFromString<StoreData>(
+            """{"saved":[{"id":"1","tabId":2,"title":"T","artist":"A"}]}""",
+        )
+        assertEquals("", old.saved.first().content)
+    }
 }
