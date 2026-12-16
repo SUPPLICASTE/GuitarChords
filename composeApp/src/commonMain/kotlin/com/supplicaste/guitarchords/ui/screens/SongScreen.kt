@@ -50,6 +50,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.supplicaste.guitarchords.data.SOURCE_ACORDESWEB
+import com.supplicaste.guitarchords.data.SOURCE_CHORDU
+import com.supplicaste.guitarchords.data.SOURCE_LACUERDA
+import com.supplicaste.guitarchords.data.sourceDisplayName
 import com.supplicaste.guitarchords.music.STRUM_PATTERNS
 import com.supplicaste.guitarchords.music.SheetLine
 import com.supplicaste.guitarchords.music.SheetLineKind
@@ -69,9 +73,10 @@ import com.supplicaste.guitarchords.ui.theme.MonospaceStyle
 
 @Composable
 fun SongScreen(state: AppState, open: OpenSong) {
-    var tabIndex by remember(open.result.tabId) { mutableStateOf(0) }
-    var patternIndex by remember(open.result.tabId) { mutableStateOf(0) }
-    var zoomChord by remember(open.result.tabId) { mutableStateOf<String?>(null) }
+    val songKey = "${open.result.source}-${open.result.tabId}-${open.result.url}"
+    var tabIndex by remember(songKey) { mutableStateOf(0) }
+    var patternIndex by remember(songKey) { mutableStateOf(0) }
+    var zoomChord by remember(songKey) { mutableStateOf<String?>(null) }
     val plan = open.plan
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -401,6 +406,18 @@ private fun SheetLineView(line: SheetLine) {
 @Composable
 private fun Attribution(open: OpenSong) {
     val url = open.sheet?.url.orEmpty().ifBlank { open.result.url }
+    val source = open.result.source.ifBlank { open.sheet?.source.orEmpty() }
+    val note = when (source) {
+        SOURCE_LACUERDA ->
+            "Contenido publicado por la comunidad de LaCuerda.net. Úsalo para uso personal."
+        SOURCE_ACORDESWEB ->
+            "Contenido publicado por la comunidad de AcordesWeb. Úsalo para uso personal."
+        SOURCE_CHORDU ->
+            "Acordes detectados automáticamente por ChordU a partir del vídeo de YouTube. " +
+                "Pueden variar respecto a la versión original."
+        else ->
+            "Contenido publicado por la comunidad de free-chords.com. Úsalo para uso personal."
+    }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -411,12 +428,12 @@ private fun Attribution(open: OpenSong) {
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Text(
-                text = "Acordes y letra: free-chords.com",
+                text = "Acordes y letra: ${sourceDisplayName(source)}",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "Contenido publicado por la comunidad de free-chords.com. Úsalo para uso personal.",
+                text = note,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

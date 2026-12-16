@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.supplicaste.guitarchords.data.SongSearchResult
+import com.supplicaste.guitarchords.data.sourceDisplayName
 import com.supplicaste.guitarchords.ui.AppState
 import com.supplicaste.guitarchords.ui.components.InfoPill
 import com.supplicaste.guitarchords.ui.components.InstrumentSelector
@@ -123,7 +124,7 @@ fun SearchScreen(state: AppState) {
             }
         }
 
-        items(state.results, key = { "${it.tabId}-${it.url}" }) { result ->
+        items(state.results, key = { "${it.source}-${it.tabId}-${it.url}" }) { result ->
             ResultCard(result) { state.openSong(result) }
         }
 
@@ -293,7 +294,7 @@ private fun ResultCard(result: SongSearchResult, onClick: () -> Unit) {
                     )
                 }
                 Text(
-                    text = "Ver acordes",
+                    text = "Ver acordes · ${sourceDisplayName(result.source)}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.secondary,
                 )

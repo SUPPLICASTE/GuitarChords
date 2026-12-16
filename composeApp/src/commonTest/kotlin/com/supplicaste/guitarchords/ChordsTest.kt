@@ -2,21 +2,33 @@ package com.supplicaste.guitarchords
 
 import com.supplicaste.guitarchords.data.ChordSheet
 import com.supplicaste.guitarchords.data.SearchLogEntry
+import com.supplicaste.guitarchords.data.SOURCE_CHORDU
+import com.supplicaste.guitarchords.data.SOURCE_FREE_CHORDS
+import com.supplicaste.guitarchords.data.SOURCE_LACUERDA
 import com.supplicaste.guitarchords.data.SavedSong
 import com.supplicaste.guitarchords.data.SongSearchResult
 import com.supplicaste.guitarchords.data.StoreData
 import com.supplicaste.guitarchords.data.buildHistory
 import com.supplicaste.guitarchords.data.buildRecap
+import com.supplicaste.guitarchords.data.canonicalChordUUrl
 import com.supplicaste.guitarchords.data.canonicalSpotifyUrl
 import com.supplicaste.guitarchords.data.canonicalYouTubeUrl
+import com.supplicaste.guitarchords.data.convertInlineChordSheet
 import com.supplicaste.guitarchords.data.distinctHistoryCount
 import com.supplicaste.guitarchords.data.extractYouTubeId
 import com.supplicaste.guitarchords.data.filterResultsForIdentity
 import com.supplicaste.guitarchords.data.findMediaLink
 import com.supplicaste.guitarchords.data.linkIdentity
+import com.supplicaste.guitarchords.data.parseAcordesWebSearch
+import com.supplicaste.guitarchords.data.parseAcordesWebSheet
+import com.supplicaste.guitarchords.data.parseChordUSearch
+import com.supplicaste.guitarchords.data.parseChordUSheet
+import com.supplicaste.guitarchords.data.parseLaCuerdaSearch
+import com.supplicaste.guitarchords.data.parseLaCuerdaSheet
 import com.supplicaste.guitarchords.data.parseSearchResponse
 import com.supplicaste.guitarchords.data.parseSheetResponse
 import com.supplicaste.guitarchords.data.searchPhrases
+import com.supplicaste.guitarchords.data.songResultKey
 import com.supplicaste.guitarchords.music.ChordQuality
 import com.supplicaste.guitarchords.music.Instrument
 import com.supplicaste.guitarchords.music.PICKING_PATTERNS
@@ -36,6 +48,9 @@ import com.supplicaste.guitarchords.music.transposeChord
 import com.supplicaste.guitarchords.util.civilFromMillis
 import com.supplicaste.guitarchords.util.monthKeyFromMillis
 import com.supplicaste.guitarchords.util.shiftMonth
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -407,5 +422,215 @@ class ChordsTest {
         assertEquals(listOf("G", "C", "E", "A"), plan.tuning.strings)
         assertNotNull(plan.key)
         assertTrue(plan.playChords.isNotEmpty())
+    }
+
+    @Test
+    fun busca_en_lacuerda_y_descarta_artistas_homonimos() {
+        val html = """
+            <table id=s_main onclick='chOpen(event)'><col width=25%><col width=75%>
+            <tr><td>
+            <a href="/grupo_frontera/">Grupo Frontera</A></TD><td><ul class=b_main id=b_main0>
+            <li id='r000' lcd='R-1'><a href="javascript:">Ojitos Rojos</a></li>
+            </ul></td></tr>
+            <tr><td>
+            <a href="/estopa/">Estopa</A></TD><td><ul class=b_main id=b_main1>
+            <li id='r001' lcd='RR-12'><a href="javascript:">Ojitos rojos</a></li>
+            </ul></td></tr></table>
+            <script>
+            var hds=['grupo_frontera','estopa'];
+            var fns=['ojitos_rojos','ojitos_rojos'];
+            </script>
+        """.trimIndent()
+
+        val results = parseLaCuerdaSearch(html)
+        assertEquals(2, results.size)
+        val grupo = results.first { it.artist == "Grupo Frontera" }
+        assertEquals("Ojitos Rojos", grupo.song)
+        assertEquals("https://acordes.lacuerda.net/grupo_frontera/ojitos_rojos.shtml", grupo.url)
+        assertEquals(SOURCE_LACUERDA, grupo.source)
+        assertEquals(0L, grupo.tabId)
+
+        val filtered = filterResultsForIdentity(
+            results = results,
+            songTitle = "Ojitos Rojos",
+            artistTokens = setOf("grupo", "frontera"),
+        )
+        assertEquals(1, filtered.size)
+        assertEquals("Grupo Frontera", filtered.first().artist)
+    }
+
+    @Test
+    fun lee_la_ficha_de_un_artista_en_lacuerda() {
+        val html = """
+            <script>bName='Grupo Frontera'</script>
+            <ul class=b_main id=b_main>
+            <li id='r010'><a href="ojitos_rojos">Ojitos Rojos <em>acordes</em></A></li>
+            <li id='r011'><a href="no_se_va">No se va <em>acordes</em></A></li>
+            </ul>
+        """.trimIndent()
+
+        val results = parseLaCuerdaSearch(html)
+        assertEquals(2, results.size)
+        assertEquals(
+            "https://acordes.lacuerda.net/grupo_frontera/ojitos_rojos.shtml",
+            results.first().url,
+        )
+        assertEquals("Ojitos Rojos", results.first().song)
+    }
+
+    @Test
+    fun convierte_la_hoja_de_lacuerda_en_texto_plano() {
+        val html = """
+            <html><head><meta charset="UTF-8"></head><body>
+            <h1><a class=r href='ojitos_rojos'>Ojitos Rojos</a></h1>
+            <h2><a href=./>Grupo Frontera</a></h2>
+            <div id=t_body><PRE><div></div><A>B</A> <A>D#m</A> <A>C#m</A> <A>F#</A>
+
+            <div></div><A>B</A>
+            ¡Cuidado!
+            <div></div>                  <A>D#m</A>
+            Aquí un soldado caído
+            </PRE></div>
+            </body></html>
+        """.trimIndent()
+
+        val sheet = parseLaCuerdaSheet(
+            html = html,
+            url = "https://acordes.lacuerda.net/grupo_frontera/ojitos_rojos.shtml",
+        )
+        assertEquals("Ojitos Rojos", sheet.song)
+        assertEquals("Grupo Frontera", sheet.artist)
+        assertEquals(SOURCE_LACUERDA, sheet.source)
+        assertTrue(sheet.content.contains("B D#m C#m F#"))
+        assertTrue(sheet.content.contains("Aquí un soldado caído"))
+        assertTrue(sheet.chords.contains("B"))
+        assertTrue(sheet.chords.contains("D#m"))
+
+        val lines = parseSheet(sheet.content)
+        assertEquals(SheetLineKind.CHORDS, lines.first().kind)
+        assertTrue(lines.any { it.kind == SheetLineKind.LYRICS && it.text.contains("Cuidado") })
+    }
+
+    @Test
+    fun busca_y_lee_acordesweb() {
+        val searchHtml = """
+            <a class="card stretched-link" href="https://acordesweb.com/cancion/oasis/wonderwall">
+                <div style="color:#ffc107;">Wonderwall</div>
+                <div style="font-size:15px;">Oasis</div>
+            </a>
+        """.trimIndent()
+        val results = parseAcordesWebSearch(searchHtml)
+        assertEquals(1, results.size)
+        assertEquals("Wonderwall", results.first().song)
+        assertEquals("Oasis", results.first().artist)
+        assertEquals("https://acordesweb.com/cancion/oasis/wonderwall", results.first().url)
+        assertEquals("acordesweb.com", results.first().source)
+
+        val sheetHtml = """
+            <html><head><title>Wonderwall - Oasis: Acordes para Guitarra</title></head>
+            <body><pre id="chordsPre">Em7&nbsp;&nbsp;G<br/>Today&nbsp;is&nbsp;gonna&nbsp;be&nbsp;the&nbsp;day<br/>D4&nbsp;&nbsp;A7(4)<br/>Throw&nbsp;it&nbsp;back&nbsp;to&nbsp;you</pre></body></html>
+        """.trimIndent()
+        val sheet = parseAcordesWebSheet(
+            html = sheetHtml,
+            url = "https://acordesweb.com/cancion/oasis/wonderwall",
+        )
+        assertEquals("Wonderwall", sheet.song)
+        assertEquals("Oasis", sheet.artist)
+        assertTrue(sheet.content.contains("Em7  G"))
+        assertTrue(sheet.content.contains("Today is gonna be the day"))
+        assertTrue(sheet.chords.contains("Em7"))
+        assertTrue(sheet.chords.contains("G"))
+    }
+
+    @Test
+    fun busca_en_chordu_y_convierte_acordes_en_linea() {
+        val searchHtml = """
+            <div class="style_track__I_xun" data-tid="bx1Bh8ZvH84">
+                <a href="/tabs/wonderwall-chords-by-oasis-id_0x188fd">
+                    <img alt="Oasis - Wonderwall (Official Video)" />
+                </a>
+                <span class="style_tname__by_uD style_link__9GN5t">Oasis - Wonderwall (Official Video)</span>
+            </div>
+        """.trimIndent()
+        val results = parseChordUSearch(searchHtml)
+        assertEquals(1, results.size)
+        assertEquals("Wonderwall", results.first().song)
+        assertEquals("Oasis", results.first().artist)
+        assertEquals(SOURCE_CHORDU, results.first().source)
+        assertEquals(canonicalChordUUrl("bx1Bh8ZvH84"), results.first().url)
+
+        val sheetHtml = """
+            <html><body><script>{"mt":"Wonderwall","ma":"Oasis"}</script>
+            <section id="lyrics-chords-sheet"><div id="allChords"><div id="ac1"></div>
+            Today <b>[G]</b> is gonna be the day <b>[A]</b><br>
+            By <b>[F#m]</b> now you should've somehow <b>[Em]</b> realized what you gotta do
+            </div></section></body></html>
+        """.trimIndent()
+        val sheet = parseChordUSheet(
+            html = sheetHtml,
+            url = canonicalChordUUrl("bx1Bh8ZvH84"),
+        )
+        assertEquals("Wonderwall", sheet.song)
+        assertEquals("Oasis", sheet.artist)
+        assertEquals(SOURCE_CHORDU, sheet.source)
+        assertTrue(sheet.chords.containsAll(listOf("G", "A", "F#m")))
+        val lines = parseSheet(sheet.content)
+        assertEquals(SheetLineKind.CHORDS, lines.first().kind)
+        assertTrue(lines.any { it.kind == SheetLineKind.LYRICS && it.text.contains("Today") })
+    }
+
+    @Test
+    fun convierte_marcadores_de_acorde_sin_perder_la_letra() {
+        val raw = "Si [G] de pronto alguien [E] tuvo un mal día\nSolo texto"
+        val converted = convertInlineChordSheet(raw)
+        val lines = parseSheet(converted)
+        assertEquals(SheetLineKind.CHORDS, lines[0].kind)
+        assertEquals(SheetLineKind.LYRICS, lines[1].kind)
+        assertEquals("Si de pronto alguien tuvo un mal día", lines[1].text)
+        assertTrue(extractChords(lines).contains("G"))
+        assertTrue(extractChords(lines).contains("E"))
+    }
+
+    @Test
+    fun guarda_la_fuente_y_lee_datos_antiguos() {
+        val json = Json { ignoreUnknownKeys = true }
+        val old = json.decodeFromString<StoreData>(
+            """{"saved":[{"id":"1","tabId":42,"title":"T","artist":"A"}],"log":[{"title":"T","artist":"A","at":1}]}""",
+        )
+        assertEquals(SOURCE_FREE_CHORDS, old.saved.first().source)
+        assertEquals(SOURCE_FREE_CHORDS, old.log.first().source)
+
+        val modern = StoreData(
+            saved = listOf(
+                SavedSong(
+                    id = "x",
+                    tabId = 0,
+                    title = "Ojitos Rojos",
+                    artist = "Grupo Frontera",
+                    url = "https://acordes.lacuerda.net/grupo_frontera/ojitos_rojos.shtml",
+                    source = SOURCE_LACUERDA,
+                ),
+            ),
+            log = listOf(
+                SearchLogEntry(
+                    title = "Ojitos Rojos",
+                    artist = "Grupo Frontera",
+                    at = 1,
+                    source = SOURCE_LACUERDA,
+                ),
+            ),
+        )
+        val text = json.encodeToString(modern)
+        val back = json.decodeFromString<StoreData>(text)
+        assertEquals(SOURCE_LACUERDA, back.saved.first().source)
+        assertEquals(SOURCE_LACUERDA, back.log.first().source)
+        assertEquals(
+            "lacuerda.net:https://acordes.lacuerda.net/grupo_frontera/ojitos_rojos.shtml",
+            songResultKey(
+                back.saved.first().source,
+                back.saved.first().tabId,
+                back.saved.first().url,
+            ),
+        )
     }
 }

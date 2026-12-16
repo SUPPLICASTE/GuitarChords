@@ -7,6 +7,8 @@ import com.supplicaste.guitarchords.data.ChordSheet
 import com.supplicaste.guitarchords.data.ChordsApi
 import com.supplicaste.guitarchords.data.HistorySong
 import com.supplicaste.guitarchords.data.MonthlyRecap
+import com.supplicaste.guitarchords.data.ResolvedSearch
+import com.supplicaste.guitarchords.data.SOURCE_FREE_CHORDS
 import com.supplicaste.guitarchords.data.SavedSong
 import com.supplicaste.guitarchords.data.SearchLogEntry
 import com.supplicaste.guitarchords.data.SongSearchResult
@@ -15,6 +17,7 @@ import com.supplicaste.guitarchords.data.buildHistory
 import com.supplicaste.guitarchords.data.buildRecap
 import com.supplicaste.guitarchords.data.currentMonthKey
 import com.supplicaste.guitarchords.data.filterResultsForIdentity
+import com.supplicaste.guitarchords.data.songResultKey
 import com.supplicaste.guitarchords.music.Instrument
 import com.supplicaste.guitarchords.music.SheetLine
 import com.supplicaste.guitarchords.music.SongPlan
@@ -118,31 +121,52 @@ class AppState(
                 } else {
                     phrases.take(4)
                 }
-                var found = emptyList<SongSearchResult>()
-                for (phrase in attempts) {
-                    val candidates = api.search(phrase)
-                    found = filterResultsForIdentity(
-                        results = candidates,
-                        songTitle = resolved.songTitle,
-                        artistTokens = resolved.artistTokens,
-                    )
-                    if (found.isNotEmpty()) break
+                var found = searchSource(attempts, resolved) { api.search(it) }
+                if (found.isEmpty()) {
+                    found = searchSource(attempts, resolved) { api.searchLaCuerda(it) }
+                }
+                if (found.isEmpty()) {
+                    found = searchSource(attempts, resolved) { api.searchAcordesWeb(it) }
+                }
+                if (found.isEmpty() && resolved.videoId != null) {
+                    found = api.chordUYouTube(resolved.videoId, resolved)
+                }
+                if (found.isEmpty()) {
+                    found = searchSource(attempts, resolved) { api.searchChordU(it) }
                 }
                 results = found
                 error = when {
                     found.isNotEmpty() -> null
                     resolved.songTitle != null && !resolved.artist.isNullOrBlank() ->
-                        "No hay acordes de «${resolved.songTitle}» de ${resolved.artist} " +
-                            "en free-chords.com. La fuente no tiene esa canción; prueba con otra."
+                        "No encontramos acordes de «${resolved.songTitle}» de ${resolved.artist} " +
+                            "en free-chords.com, LaCuerda.net, AcordesWeb ni ChordU. " +
+                            "Prueba con otra versión o con el nombre del artista."
                     else -> "No hay versiones para «$shown». Prueba con el nombre del artista."
                 }
             } catch (throwable: Throwable) {
-                error = "No se pudo conectar con free-chords.com. Revisa tu conexión."
+                error = "No se pudo conectar con las fuentes de acordes. Revisa tu conexión."
                 results = emptyList()
             } finally {
                 searching = false
             }
         }
+    }
+
+    private suspend fun searchSource(
+        attempts: List<String>,
+        resolved: ResolvedSearch,
+        search: suspend (String) -> List<SongSearchResult>,
+    ): List<SongSearchResult> {
+        for (phrase in attempts) {
+            val candidates = search(phrase)
+            val filtered = filterResultsForIdentity(
+                results = candidates,
+                songTitle = resolved.songTitle,
+                artistTokens = resolved.artistTokens,
+            )
+            if (filtered.isNotEmpty()) return filtered
+        }
+        return emptyList()
     }
 
     fun openSong(result: SongSearchResult) {
@@ -151,7 +175,7 @@ class AppState(
         error = null
         scope.launch {
             try {
-                val sheet = api.sheet(result.tabId)
+                val sheet = api.loadSheet(result)
                 val content = sheet.content.ifBlank { sheet.plainText }
                 val lines = parseSheet(content)
                 val chords = sheet.chords.ifEmpty { extractChords(lines) }
@@ -175,12 +199,13 @@ class AppState(
                 artist = saved.artist,
                 contentType = "chord",
                 url = saved.url,
+                source = saved.source,
             ),
         )
     }
 
     fun openHistory(song: HistorySong) {
-        if (song.tabId > 0) {
+        if (song.source != SOURCE_FREE_CHORDS || song.tabId > 0) {
             openSong(
                 SongSearchResult(
                     tabId = song.tabId,
@@ -188,6 +213,7 @@ class AppState(
                     artist = song.artist,
                     contentType = "chord",
                     url = song.url,
+                    source = song.source,
                 ),
             )
         } else {
@@ -202,16 +228,20 @@ class AppState(
 
     private fun registerOpen(result: SongSearchResult) {
         val at = nowMillis()
+        val source = result.source.ifBlank { SOURCE_FREE_CHORDS }
+        val url = result.url.ifBlank { selected?.sheet?.url.orEmpty() }
+        val key = songResultKey(source, result.tabId, url)
         val entry = SearchLogEntry(
             title = result.song.ifBlank { selected?.sheet?.song.orEmpty() },
             artist = result.artist.ifBlank { selected?.sheet?.artist.orEmpty() },
             at = at,
-            saved = data.saved.any { it.tabId == result.tabId },
+            saved = data.saved.any { songResultKey(it.source, it.tabId, it.url) == key },
             tabId = result.tabId,
-            url = result.url.ifBlank { selected?.sheet?.url.orEmpty() },
+            url = url,
+            source = source,
         )
         val updatedSaved = data.saved.map { song ->
-            if (song.tabId == result.tabId) {
+            if (songResultKey(song.source, song.tabId, song.url) == key) {
                 song.copy(lastOpenedAt = at, openCount = song.openCount + 1)
             } else {
                 song
@@ -223,12 +253,18 @@ class AppState(
 
     fun isCurrentSaved(): Boolean {
         val current = selected ?: return false
-        return data.saved.any { it.tabId == current.result.tabId }
+        val key = songResultKey(current.result)
+        return data.saved.any { songResultKey(it.source, it.tabId, it.url) == key }
     }
 
     fun toggleSaveCurrent() {
         val current = selected ?: return
-        val existing = data.saved.firstOrNull { it.tabId == current.result.tabId }
+        val source = current.result.source.ifBlank { SOURCE_FREE_CHORDS }
+        val url = current.result.url.ifBlank { current.sheet?.url.orEmpty() }
+        val key = songResultKey(source, current.result.tabId, url)
+        val existing = data.saved.firstOrNull {
+            songResultKey(it.source, it.tabId, it.url) == key
+        }
         val at = nowMillis()
         data = if (existing != null) {
             message = "Quitada de guardadas"
@@ -237,15 +273,16 @@ class AppState(
             message = "Guardada en tus canciones"
             data.copy(
                 saved = data.saved + SavedSong(
-                    id = "${current.result.tabId}-$at",
+                    id = "$key-$at",
                     tabId = current.result.tabId,
                     title = current.result.song.ifBlank { current.sheet?.song.orEmpty() },
                     artist = current.result.artist.ifBlank { current.sheet?.artist.orEmpty() },
-                    url = current.result.url.ifBlank { current.sheet?.url.orEmpty() },
+                    url = url,
                     keyLabel = current.plan?.key?.label.orEmpty(),
                     capoFret = current.plan?.capo?.fret ?: 0,
                     savedAt = at,
                     lastOpenedAt = at,
+                    source = source,
                 ),
             )
         }

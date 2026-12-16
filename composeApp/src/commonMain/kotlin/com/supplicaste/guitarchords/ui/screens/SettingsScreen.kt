@@ -109,21 +109,34 @@ fun SettingsScreen(state: AppState) {
         }
 
         item {
-            SectionCard(title = "Fuente de los acordes") {
+            SectionCard(title = "Fuentes de los acordes") {
                 Text(
-                    text = "Los acordes, la letra y las versiones vienen de free-chords.com, " +
-                        "una biblioteca gratuita mantenida por la comunidad.",
+                    text = "Se busca primero en free-chords.com. Si no tiene la canción, " +
+                        "la app prueba con LaCuerda.net, AcordesWeb y ChordU. " +
+                        "La letra y los acordes pertenecen a sus autores y comunidades; " +
+                        "la app solo los muestra para uso personal y enlaza a la página original.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                TextButton(onClick = { openInBrowser("https://www.free-chords.com") }) {
-                    Text("Abrir free-chords.com")
+                Column {
+                    TextButton(onClick = { openInBrowser("https://www.free-chords.com") }) {
+                        Text("Abrir free-chords.com")
+                    }
+                    TextButton(onClick = { openInBrowser("https://acordes.lacuerda.net") }) {
+                        Text("Abrir LaCuerda.net")
+                    }
+                    TextButton(onClick = { openInBrowser("https://acordesweb.com") }) {
+                        Text("Abrir AcordesWeb")
+                    }
+                    TextButton(onClick = { openInBrowser("https://chordu.com") }) {
+                        Text("Abrir ChordU")
+                    }
                 }
             }
         }
 
         item {
             SectionCard(title = "Acerca de") {
-                Text("GuitarChords 1.1.1", style = MaterialTheme.typography.bodyLarge)
+                Text("GuitarChords 1.2.0", style = MaterialTheme.typography.bodyLarge)
                 Text(
                     text = platformLabel(),
                     style = MaterialTheme.typography.bodySmall,

@@ -84,7 +84,7 @@ fun HistoryScreen(state: AppState) {
             ) {
                 items(
                     history,
-                    key = { "${it.tabId}-${it.title}-${it.artist}" },
+                    key = { "${it.source}-${it.tabId}-${it.url}-${it.title}-${it.artist}" },
                 ) { song ->
                     HistoryRow(song = song, onClick = { state.openHistory(song) })
                 }

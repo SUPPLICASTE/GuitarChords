@@ -4,8 +4,10 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
 import io.ktor.http.URLBuilder
 import io.ktor.http.isSuccess
 import kotlinx.serialization.SerialName
@@ -28,6 +30,7 @@ data class SongSearchResult(
     @SerialName("tab_type") val tabType: String = "",
     val rating: Double = 0.0,
     val url: String = "",
+    val source: String = SOURCE_FREE_CHORDS,
 )
 
 @Serializable
@@ -114,6 +117,95 @@ class ChordsApi(
         emptyList()
     }
 
+    suspend fun searchLaCuerda(query: String, limit: Int = 20): List<SongSearchResult> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val url = URLBuilder("$LACUERDA_BASE/busca.php").apply {
+            parameters.append("lang", "ES")
+            parameters.append("exp", trimmed)
+        }.buildString()
+        val body = fetchHtml(url) ?: return emptyList()
+        return parseLaCuerdaSearch(body).take(limit)
+    }
+
+    suspend fun searchAcordesWeb(query: String, limit: Int = 20): List<SongSearchResult> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val url = URLBuilder("$ACORDESWEB_BASE/buscar.php").apply {
+            parameters.append("buscar", trimmed)
+        }.buildString()
+        val body = fetchHtml(url) ?: return emptyList()
+        return parseAcordesWebSearch(body).take(limit)
+    }
+
+    suspend fun searchChordU(query: String, limit: Int = 20): List<SongSearchResult> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val url = URLBuilder("$CHORDU_BASE/search").apply {
+            parameters.append("q", trimmed)
+        }.buildString()
+        val body = fetchHtml(url) ?: return emptyList()
+        return parseChordUSearch(body).take(limit)
+    }
+
+    /**
+     * ChordU genera una hoja para cada vídeo de YouTube. Se usa como último
+     * recurso cuando las fuentes con tablaturas escritas no tienen la canción.
+     */
+    suspend fun chordUYouTube(
+        videoId: String,
+        resolved: ResolvedSearch,
+    ): List<SongSearchResult> {
+        if (videoId.isBlank()) return emptyList()
+        val url = canonicalChordUUrl(videoId)
+        val html = fetchHtml(url) ?: return emptyList()
+        val sheet = parseChordUSheet(
+            html = html,
+            url = url,
+            fallbackSong = resolved.songTitle.orEmpty(),
+            fallbackArtist = resolved.artist.orEmpty(),
+        )
+        if (sheet.content.isBlank() || sheet.chords.isEmpty()) return emptyList()
+        return listOf(
+            SongSearchResult(
+                tabId = 0,
+                song = sheet.song.ifBlank { resolved.songTitle.orEmpty() },
+                artist = sheet.artist.ifBlank { resolved.artist.orEmpty() },
+                contentType = "chord",
+                tabType = "Chords",
+                url = url,
+                source = SOURCE_CHORDU,
+            ),
+        )
+    }
+
+    /** Carga la hoja según la fuente del resultado. */
+    suspend fun loadSheet(result: SongSearchResult): ChordSheet = when (result.source) {
+        SOURCE_LACUERDA -> {
+            val html = fetchHtml(result.url) ?: error("No se pudo cargar LaCuerda.net")
+            parseLaCuerdaSheet(html, result.url, result.song, result.artist)
+        }
+        SOURCE_ACORDESWEB -> {
+            val html = fetchHtml(result.url) ?: error("No se pudo cargar AcordesWeb")
+            parseAcordesWebSheet(html, result.url, result.song, result.artist)
+        }
+        SOURCE_CHORDU -> {
+            val html = fetchHtml(result.url) ?: error("No se pudo cargar ChordU")
+            parseChordUSheet(html, result.url, result.song, result.artist)
+        }
+        else -> sheet(result.tabId)
+    }
+
+    private suspend fun fetchHtml(url: String): String? = try {
+        val response = client.get(url) {
+            header(HttpHeaders.UserAgent, BROWSER_USER_AGENT)
+            header(HttpHeaders.AcceptLanguage, "es-ES,es;q=0.9,en;q=0.8")
+        }
+        if (response.status.isSuccess()) response.bodyAsText() else null
+    } catch (throwable: Throwable) {
+        null
+    }
+
     suspend fun sheet(tabId: Long): ChordSheet {
         val response = client.get("$BASE_URL/songs/$tabId/") {
             parameter("type", "chord")
@@ -131,6 +223,7 @@ class ChordsApi(
         if (text.isEmpty()) return ResolvedSearch(emptyList())
 
         val link = findMediaLink(text)
+        val videoId = link?.let(::extractYouTubeId)
         if (link == null) return ResolvedSearch(phrases = listOf(text))
 
         val metadata = fetchMediaMetadata(link)
@@ -156,6 +249,7 @@ class ChordsApi(
                     songTitle = identity.songTitle,
                     artist = identity.artist,
                     artistTokens = identity.artistTokens,
+                    videoId = videoId,
                 )
             }
         }
@@ -166,6 +260,7 @@ class ChordsApi(
         return ResolvedSearch(
             phrases = searchPhrases(leftover.ifBlank { text }, null)
                 .ifEmpty { listOf(text) },
+            videoId = videoId,
         )
     }
 
@@ -212,6 +307,7 @@ data class ResolvedSearch(
     val songTitle: String? = null,
     val artist: String? = null,
     val artistTokens: Set<String> = emptySet(),
+    val videoId: String? = null,
 )
 
 /** Decodifica la respuesta de búsqueda. Visible para los tests. */

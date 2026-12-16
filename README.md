@@ -33,9 +33,17 @@ Todo se guarda en el propio dispositivo en un archivo JSON; no hay servidor prop
 
 ## Fuente de los acordes
 
-Los acordes, la letra y las versiones vienen de la API pública y gratuita de
-[free-chords.com](https://www.free-chords.com). La app pide cada canción cuando la
-abres, no descarga el catálogo, y enlaza siempre a la página original.
+La primera búsqueda se hace en la API pública y gratuita de
+[free-chords.com](https://www.free-chords.com). Si esa biblioteca no tiene la canción,
+la app prueba automáticamente con [LaCuerda.net](https://acordes.lacuerda.net),
+[AcordesWeb](https://acordesweb.com) y, como último recurso,
+[ChordU](https://chordu.com). ChordU genera una hoja de acordes para cada vídeo de
+YouTube, así que un enlace de YouTube puede abrirse aunque no exista una tablatura
+escrita en las otras fuentes.
+
+La app pide cada canción cuando la abres, no descarga catálogos completos y enlaza
+siempre a la página original. Los acordes y la letra pertenecen a sus autores y a las
+comunidades que los publican; se muestran para uso personal.
 
 El **punteo** son patrones de arpegio sobre los acordes de la canción: es una ayuda para
 acompañar con los dedos, no la transcripción exacta del riff. Para el riff exacto, la app
@@ -59,7 +67,8 @@ composeApp/src/
 ├── commonMain/kotlin/com/supplicaste/guitarchords/
 │   ├── App.kt                 # Navegación y estructura
 │   ├── data/
-│   │   ├── ChordsApi.kt       # API de free-chords y metadatos oEmbed
+│   │   ├── ChordsApi.kt       # Free-chords, fuentes externas y metadatos oEmbed
+│   │   ├── ExternalChords.kt  # LaCuerda, AcordesWeb y ChordU: búsqueda y hojas
 │   │   ├── MediaLinks.kt      # Enlaces de YouTube/Spotify y limpieza de títulos
 │   │   └── SongStore.kt       # Guardadas, historial único, resumen mensual (JSON)
 │   ├── music/
@@ -104,7 +113,7 @@ Requisitos: JDK 17 y Android SDK 36.
 
 La versión de Windows queda en
 `composeApp\build\compose\binaries\main\app\GuitarChords\`, el instalador en
-`composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.1.1.exe` y el APK en
+`composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.2.0.exe` y el APK en
 `composeApp\build\outputs\apk\`.
 
 El flujo de GitHub Actions (`.github/workflows/build.yml`) ejecuta todos estos pasos
@@ -126,6 +135,11 @@ subst P: /D
 ```
 
 ## Versión
+
+1.2.0 — si free-chords.com no tiene la canción, la búsqueda continúa en LaCuerda.net,
+AcordesWeb y ChordU. Los enlaces de YouTube usan además la hoja generada por ChordU a
+partir del propio vídeo, de modo que se puede intentar tocar cualquier canción del
+vídeo aunque no esté en las bibliotecas escritas.
 
 1.1.1 — comprueba que la canción y el artista del enlace coincidan con los acordes
 encontrados; si free-chords no tiene esa versión, lo indica en lugar de mostrar otra

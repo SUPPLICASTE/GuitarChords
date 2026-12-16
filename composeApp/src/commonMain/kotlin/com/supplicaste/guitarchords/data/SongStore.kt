@@ -25,6 +25,7 @@ data class SavedSong(
     val savedAt: Long = 0,
     val lastOpenedAt: Long = 0,
     val openCount: Int = 1,
+    val source: String = SOURCE_FREE_CHORDS,
 )
 
 @Serializable
@@ -35,6 +36,7 @@ data class SearchLogEntry(
     val saved: Boolean = false,
     val tabId: Long = 0,
     val url: String = "",
+    val source: String = SOURCE_FREE_CHORDS,
 )
 
 @Serializable
@@ -83,7 +85,12 @@ fun songKey(title: String, artist: String): String =
 
 private fun logKey(entry: SearchLogEntry): String {
     val key = songKey(entry.title, entry.artist)
-    return if (key == "|" && entry.tabId > 0) "tab:${entry.tabId}" else key
+    return when {
+        key != "|" -> key
+        entry.url.isNotBlank() -> songResultKey(entry.source, entry.tabId, entry.url)
+        entry.tabId > 0 -> "tab:${entry.tabId}"
+        else -> key
+    }
 }
 
 data class HistorySong(
@@ -93,6 +100,7 @@ data class HistorySong(
     val tabId: Long,
     val url: String,
     val saved: Boolean,
+    val source: String = SOURCE_FREE_CHORDS,
 )
 
 /** Historial sin repetidos: cada canción aparece solo una vez, la última vez que se abrió. */
@@ -111,6 +119,7 @@ fun buildHistory(data: StoreData): List<HistorySong> {
                     tabId = entry.tabId,
                     url = entry.url,
                     saved = entry.saved,
+                    source = entry.source,
                 )
             }
         }
