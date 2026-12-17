@@ -66,13 +66,50 @@ fun canonicalMediaUrl(link: String): String? = when {
 
 private val NOISE_WORDS = listOf(
     "official", "oficial", "video", "vídeo", "videoclip", "video clip", "video oficial",
+    "official video", "official music video", "official audio", "music video", "video musical",
     "lyric", "lyrics", "letra", "audio", "audio oficial", "remaster", "remastered",
     "hd", "4k", "8k", "mv", "m/v", "visualizer", "visualiser", "en vivo", "live",
     "directo", "performance", "topic", "subtitulado", "subtitulada", "traducido",
     "traducida", "karaoke", "instrumental", "full album", "premiere", "estreno",
-    "cover", "version", "versión", "acoustic", "acústico", "lyric video", "video lyric",
-    "official video", "official audio", "feat", "featuring", "ft",
+    "cover", "version", "versión", "acoustic", "acústico", "acústica", "acustico", "acustica",
+    "lyric video", "video lyric", "feat", "featuring", "ft", "remix", "remezcla", "mixed",
+    "sped up", "speed up", "slowed", "reverb", "nightcore", "bass boosted", "8d",
+    "shorts", "tiktok", "reels", "mashup", "radio edit", "extended", "edit", "session",
+    "sessions", "en directo", "ao vivo", "tribute", "tributo", "fan video", "fan made",
+    "single version", "album version", "original mix", "demo", "loop",
 )
+
+private val HASHTAG_REGEX = Regex("(?<![\\p{L}\\p{N}_])#[\\p{L}\\p{N}_]+")
+
+/** Quita emojis, pictogramas, selectores de variación y hashtags del texto. */
+private fun stripDecorations(raw: String): String {
+    val out = StringBuilder(raw.length)
+    var index = 0
+    while (index < raw.length) {
+        val char = raw[index]
+        if (char.isHighSurrogate() && index + 1 < raw.length && raw[index + 1].isLowSurrogate()) {
+            val codePoint = 0x10000 + ((char.code - 0xD800) shl 10) +
+                (raw[index + 1].code - 0xDC00)
+            if (codePoint in 0x1F000..0x1FAFF) {
+                index += 2
+                continue
+            }
+            out.append(char).append(raw[index + 1])
+            index += 2
+            continue
+        }
+        val code = char.code
+        val drop = code == 0x200D || code == 0x20E3 ||
+            code in 0xFE00..0xFE0F ||
+            code in 0x2600..0x27BF ||
+            code in 0x2B00..0x2BFF ||
+            code in 0x2300..0x23FF ||
+            code == 0x3030 || code == 0x303D || code == 0x3297 || code == 0x3299
+        if (!drop) out.append(char)
+        index++
+    }
+    return HASHTAG_REGEX.replace(out.toString(), " ")
+}
 
 private fun removeNoiseSegments(raw: String): String {
     var title = raw
@@ -103,21 +140,22 @@ private fun decodeBasicEntities(text: String): String = text
 
 /** Quita del título los añadidos típicos de YouTube y Spotify. */
 fun cleanSongTitle(rawTitle: String): String {
-    var title = decodeBasicEntities(rawTitle).trim()
+    var title = stripDecorations(decodeBasicEntities(rawTitle)).trim()
     title = removeNoiseSegments(title)
     title = title.replace(Regex("(?i)\\s*[-–|]\\s*(music\\s+)?video\\s*$"), " ")
     title = title.replace(Regex("(?i)\\s+[-–—]\\s*topic\\s*$"), "")
     title = title.replace(Regex("(?i)\\s+(feat\\.?|ft\\.?|featuring)\\s+.*$"), "")
-    title = title.replace(Regex("\\s+"), " ").trim().trim('-', '–', '—', '|', ',', '.')
-    return title.ifEmpty { rawTitle.trim() }
+    title = title.replace(Regex("(?i)\\s*[-–—|]\\s*(live|en vivo|directo|acoustic|acústico)\\b.*$"), " ")
+    title = title.replace(Regex("\\s+"), " ").trim().trim('-', '–', '—', '|', ',', '.', '·')
+    return title.ifEmpty { stripDecorations(decodeBasicEntities(rawTitle)).trim() }
 }
 
 /** Limpia el nombre del canal para usarlo como artista. */
-fun cleanArtistName(rawArtist: String): String = rawArtist
+fun cleanArtistName(rawArtist: String): String = stripDecorations(decodeBasicEntities(rawArtist))
     .trim()
     .replace(Regex("(?i)\\s*-\\s*topic\\s*$"), "")
     .replace(Regex("(?i)\\s+vevo\\s*$"), "")
-    .replace(Regex("(?i)\\s+official\\s*$"), "")
+    .replace(Regex("(?i)\\s+official(\\s+artist\\s+channel)?\\s*$"), "")
     .replace(Regex("\\s+"), " ")
     .trim()
 

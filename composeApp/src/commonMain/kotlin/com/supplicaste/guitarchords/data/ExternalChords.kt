@@ -1,6 +1,7 @@
 package com.supplicaste.guitarchords.data
 
 import com.supplicaste.guitarchords.music.extractChords
+import com.supplicaste.guitarchords.music.isChordOrRepeatToken
 import com.supplicaste.guitarchords.music.isChordToken
 import com.supplicaste.guitarchords.music.parseSheet
 import com.supplicaste.guitarchords.music.prefersFlatNotation
@@ -15,6 +16,8 @@ const val SOURCE_FREE_CHORDS = "free-chords"
 const val SOURCE_LACUERDA = "lacuerda.net"
 const val SOURCE_ACORDESWEB = "acordesweb.com"
 const val SOURCE_CHORDU = "chordu.com"
+const val SOURCE_GUITARETAB = "guitaretab.com"
+const val SOURCE_MANUAL = "manual"
 
 internal const val BROWSER_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -23,8 +26,11 @@ internal const val BROWSER_USER_AGENT =
 internal const val LACUERDA_BASE = "https://acordes.lacuerda.net"
 internal const val ACORDESWEB_BASE = "https://acordesweb.com"
 internal const val CHORDU_BASE = "https://chordu.com"
+internal const val GUITARETAB_BASE = "https://www.guitaretab.com"
 
 fun sourceDisplayName(source: String): String = when {
+    source == SOURCE_MANUAL || source.equals("manual", ignoreCase = true) -> "Hoja manual"
+    source.contains("guitaretab", ignoreCase = true) -> "GuitareTab"
     source.contains("lacuerda", ignoreCase = true) -> "LaCuerda.net"
     source.contains("acordesweb", ignoreCase = true) -> "AcordesWeb"
     source.contains("chordu", ignoreCase = true) -> "ChordU"
@@ -357,6 +363,181 @@ internal fun parseAcordesWebSheet(
     )
 }
 
+private fun cleanGuitareTabTitle(raw: String): String {
+    var title = raw.replace(Regex("(?i)\\s*\\(ver\\s+\\d+\\)"), " ")
+    val suffixes = listOf(
+        "chords", "chord", "tabs", "tab", "acoustic", "guitar", "ukulele", "uke",
+        "bass", "drums", "drum", "easy", "simple", "full", "version", "ver",
+    )
+    var changed = true
+    while (changed) {
+        changed = false
+        title = title.trim().trimEnd('-', '–', '—', '|', ',', '.').trim()
+        for (suffix in suffixes) {
+            val regex = Regex("(?i)(?:\\s+|^)${Regex.escape(suffix)}$")
+            if (regex.containsMatchIn(title)) {
+                title = regex.replace(title, "").trim()
+                changed = true
+            }
+        }
+    }
+    return title.replace(Regex("\\s+"), " ").trim()
+}
+
+private fun guitareTabResultType(rawTitle: String, href: String): Int {
+    val value = "$rawTitle $href".lowercase()
+    return when {
+        "drum" in value -> 3
+        "chord" in value -> 0
+        "bass" in value -> 2
+        else -> 1
+    }
+}
+
+/**
+ * Decodifica la búsqueda de GuitareTab. Las filas `gt-list__row` traen el
+ * artista (enlace secundario) y la canción (enlace primario).
+ */
+internal fun parseGuitareTabSearch(body: String): List<SongSearchResult> {
+    val results = linkedMapOf<String, SongSearchResult>()
+    val rowMarker = Regex(
+        "(?i)<div[^>]*class=['\"][^'\"]*\\bgt-list__row\\b[^'\"]*['\"][^>]*>",
+    )
+    val rowChunks = body.split(rowMarker).drop(1)
+    for (chunk in rowChunks) {
+        val primary = Regex(
+            "(?is)<a\\s+[^>]*href=['\"]([^'\"]+)['\"][^>]*class=['\"][^'\"]*gt-link--primary[^'\"]*['\"][^>]*>(.*?)</a>",
+        ).find(chunk) ?: Regex(
+            "(?is)<a\\s+[^>]*class=['\"][^'\"]*gt-link--primary[^'\"]*['\"][^>]*href=['\"]([^'\"]+)['\"][^>]*>(.*?)</a>",
+        ).find(chunk) ?: continue
+        val href = decodeHtmlEntities(primary.groupValues[1]).trim()
+        if (href.isBlank() || href.startsWith("javascript", ignoreCase = true)) continue
+        val rawTitle = cleanText(primary.groupValues[2])
+        if (rawTitle.isBlank()) continue
+        val secondary = Regex(
+            "(?is)<a\\s+[^>]*class=['\"][^'\"]*gt-link--secondary[^'\"]*['\"][^>]*>(.*?)</a>",
+        ).find(chunk) ?: Regex(
+            "(?is)<a\\s+[^>]*href=['\"][^'\"]*/[^'\"]*/?['\"][^>]*>(.*?)</a>",
+        ).find(chunk)
+        val artist = secondary?.groupValues?.get(1)?.let(::cleanText).orEmpty()
+        val url = if (href.startsWith("http", ignoreCase = true)) href else "$GUITARETAB_BASE$href"
+        val title = cleanGuitareTabTitle(rawTitle).ifBlank { rawTitle }
+        val sortedType = guitareTabResultType(rawTitle, href)
+        val cleanedArtist = cleanGuitareTabTitle(artist).ifBlank { artist }
+        results[url] = SongSearchResult(
+            tabId = 0,
+            song = title,
+            artist = cleanedArtist,
+            contentType = "chord",
+            tabType = "Acordes",
+            url = url,
+            source = SOURCE_GUITARETAB,
+            rating = when (sortedType) {
+                0 -> 3.0
+                1 -> 2.0
+                2 -> 1.0
+                else -> 0.0
+            },
+        )
+    }
+    return results.values.sortedByDescending { it.rating }
+}
+
+/**
+ * Convierte el HTML de la hoja de GuitareTab en texto plano. Cada fila
+ * `js-tab-row` va en su propia línea: las filas de acordes quedan encima de
+ * su letra y el resto (intro, notas) se conserva tal cual.
+ */
+internal fun guitareTabSheetText(preHtml: String): String {
+    var text = preHtml
+    text = text.replace(Regex("(?is)<div[^>]*class=['\"][^'\"]*js-text-tab[^'\"]*['\"][^>]*>"), "\n")
+    text = text.replace(Regex("(?is)</div>"), "\n")
+    text = text.replace(Regex("(?is)<span[^>]*class=['\"][^'\"]*js-tab-row[^'\"]*['\"][^>]*>"), "\n")
+    text = text.replace(Regex("(?is)</span>"), "")
+    text = htmlToText(text)
+    return normalizeSheet(text)
+}
+
+private val GUITARETAB_SECTION_CHORD = Regex(
+    "(?i)^((?:intro|verse|pre[ -]?chorus|chorus|bridge|solo|outro|interlude|" +
+        "instrumental|hook|tag|riff|break)(?:\\s+\\d+)?)\\s*:\\s*(.+)$",
+)
+
+/**
+ * En GuitareTab el inicio de estrofa suele venir como «Intro: Em7 G … (4x)».
+ * Se separa en sección y línea de acordes para que la app los reconozca.
+ */
+private fun cleanGuitareTabSections(text: String): String {
+    val result = mutableListOf<String>()
+    for (raw in text.lines()) {
+        val line = raw.trim()
+        val section = GUITARETAB_SECTION_CHORD.matchEntire(line)
+        if (section != null) {
+            val label = section.groupValues[1]
+            val rest = section.groupValues[2].trim()
+            val tokens = rest.split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val chordCount = tokens.count { token ->
+                isChordOrRepeatToken(token.trimEnd(',', '.', ':', ';', '|'))
+            }
+            if (chordCount > 0 && chordCount == tokens.size) {
+                result += "[$label]"
+                result += rest
+                continue
+            }
+        }
+        val isSeparator = line.isNotEmpty() && line.all { it == '-' || it == '=' || it == '_' }
+        if (!isSeparator) result += raw.trimEnd()
+    }
+    return normalizeSheet(result.joinToString("\n"))
+}
+
+internal fun parseGuitareTabSheet(
+    html: String,
+    url: String,
+    fallbackSong: String = "",
+    fallbackArtist: String = "",
+): ChordSheet {
+    val pre = Regex("(?is)<pre[^>]*class=['\"][^'\"]*js-tab-fit-to-screen[^'\"]*['\"][^>]*>(.*?)</pre>")
+        .find(html)?.groupValues?.get(1)
+        ?: Regex("(?is)<pre[^>]*>(.*?)</pre>").find(html)?.groupValues?.get(1)
+        ?: ""
+    val content = cleanGuitareTabSections(guitareTabSheetText(pre))
+
+    val hero = Regex("(?is)<h1[^>]*class=['\"][^'\"]*gt-hero__title[^'\"]*['\"][^>]*>(.*?)</h1>")
+        .find(html)?.groupValues?.get(1)
+        ?.let(::cleanText)
+    val heroParts = hero?.split(Regex("\\s*[–—]\\s*|\\s+[-]\\s+"), limit = 2)
+    val fromHeroArtist = heroParts?.getOrNull(0)?.trim().orEmpty()
+    val fromHeroSong = heroParts?.getOrNull(1)?.let(::cleanGuitareTabTitle).orEmpty()
+    val pageTitle = Regex("(?is)<title>(.*?)</title>").find(html)
+        ?.groupValues?.get(1)?.let(::cleanText)
+        ?.substringBefore(" @ ")
+        .orEmpty()
+    val pageArtistMatch = Regex("(?i)\\s+by\\s+(.+?)\\s+for\\s").find(pageTitle)
+    val fromPageArtist = pageArtistMatch?.groupValues?.get(1)?.trim().orEmpty()
+    var pageSong = pageTitle
+    Regex("(?i)\\s+(?:with\\s+lyrics\\s+by|by)\\s+").find(pageTitle)?.let { match ->
+        pageSong = pageTitle.substring(0, match.range.first)
+    }
+    val fromPageSong = cleanGuitareTabTitle(pageSong)
+
+    val song = fallbackSong.ifBlank { fromHeroSong }.ifBlank { fromPageSong }
+    val artist = fallbackArtist.ifBlank { fromHeroArtist }.ifBlank { fromPageArtist }
+
+    val lines = parseSheet(content)
+    val chords = extractChords(lines, prefersFlatNotation(lines))
+    return ChordSheet(
+        tabId = 0,
+        song = song,
+        artist = artist,
+        content = content,
+        plainText = content,
+        chords = chords,
+        url = url,
+        source = SOURCE_GUITARETAB,
+    )
+}
+
 internal fun parseChordUSearch(body: String): List<SongSearchResult> {
     val results = linkedMapOf<String, SongSearchResult>()
     val tidRegex = Regex("(?is)data-tid=['\"]([A-Za-z0-9_-]{6,})['\"]")
@@ -391,7 +572,7 @@ internal fun parseChordUSearch(body: String): List<SongSearchResult> {
     return results.values.toList()
 }
 
-private fun decodeJsonEscapes(value: String): String {
+internal fun decodeJsonEscapes(value: String): String {
     if ('\\' !in value) return value
     val out = StringBuilder(value.length)
     var index = 0

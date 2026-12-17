@@ -9,7 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * Comprobación de red de las cuatro fuentes de acordes.
+ * Comprobación de red de las cinco fuentes de acordes.
  *
  * Solo se ejecuta con `-Psmoke=true` (o el workflow semanal «Fuentes de
  * acordes»), porque necesita internet y depende de webs de terceros. Sirve
@@ -56,6 +56,18 @@ class SourceSmokeTest {
         val sheet = api.loadSheet(results.first())
         assertTrue(sheet.content.isNotBlank(), "La hoja de AcordesWeb llegó vacía")
         assertTrue(sheetHasChords(sheet.content), "AcordesWeb ya no devuelve líneas de acordes")
+    }
+
+    @Test
+    fun guitaretab_responde_y_devuelve_acordes() = runBlocking {
+        if (!enabled) return@runBlocking
+        val api = ChordsApi()
+        val results = api.searchGuitareTab("wonderwall")
+        assertTrue(results.isNotEmpty(), "GuitareTab no devolvió resultados")
+
+        val sheet = api.loadSheet(results.first())
+        assertTrue(sheet.content.isNotBlank(), "La hoja de GuitareTab llegó vacía")
+        assertTrue(sheetHasChords(sheet.content), "GuitareTab ya no devuelve líneas de acordes")
     }
 
     @Test

@@ -1,8 +1,8 @@
 name: Fuentes de acordes
 
-# Comprueba cada semana que free-chords.com, LaCuerda.net, AcordesWeb y ChordU
-# siguen devolviendo canciones y acordes. Si alguna cambia su HTML, el test
-# falla y se abre un aviso.
+# Comprueba cada semana que free-chords.com, LaCuerda.net, AcordesWeb, GuitareTab
+# y ChordU siguen devolviendo canciones y acordes. Si alguna cambia su HTML, el
+# test falla y se abre un aviso.
 on:
   schedule:
     - cron: "0 6 * * 1" # todos los lunes a las 06:00 UTC
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   fuentes:
-    name: Comprobar las cuatro fuentes
+    name: Comprobar las cinco fuentes
     runs-on: windows-latest
     timeout-minutes: 30
 

@@ -112,10 +112,11 @@ fun SettingsScreen(state: AppState) {
             SectionCard(title = "Fuentes de los acordes") {
                 Text(
                     text = "Se busca primero en free-chords.com. Si no tiene la canción, " +
-                        "la app prueba con LaCuerda.net, AcordesWeb y ChordU. " +
+                        "la app prueba con LaCuerda.net, AcordesWeb, GuitareTab y ChordU. " +
                         "También entiende acordes en notación española (DO, REm, SOL). " +
-                        "Las canciones que guardas incluyen una copia del texto para " +
-                        "abrirlas sin conexión. " +
+                        "Si ninguna fuente la tiene, puedes crear una hoja manual con la " +
+                        "letra y los acordes que pegues. Las canciones que guardas incluyen " +
+                        "una copia del texto para abrirlas sin conexión. " +
                         "La letra y los acordes pertenecen a sus autores y comunidades; " +
                         "la app solo los muestra para uso personal y enlaza a la página original.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -130,6 +131,9 @@ fun SettingsScreen(state: AppState) {
                     TextButton(onClick = { openInBrowser("https://acordesweb.com") }) {
                         Text("Abrir AcordesWeb")
                     }
+                    TextButton(onClick = { openInBrowser("https://www.guitaretab.com") }) {
+                        Text("Abrir GuitareTab")
+                    }
                     TextButton(onClick = { openInBrowser("https://chordu.com") }) {
                         Text("Abrir ChordU")
                     }
@@ -139,7 +143,7 @@ fun SettingsScreen(state: AppState) {
 
         item {
             SectionCard(title = "Acerca de") {
-                Text("GuitarChords 1.6.0", style = MaterialTheme.typography.bodyLarge)
+                Text("GuitarChords 1.7.0", style = MaterialTheme.typography.bodyLarge)
                 Text(
                     text = platformLabel(),
                     style = MaterialTheme.typography.bodySmall,

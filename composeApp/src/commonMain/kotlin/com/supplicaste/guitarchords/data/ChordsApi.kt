@@ -64,6 +64,7 @@ interface ChordsSource {
     suspend fun search(query: String, limit: Int = 20): List<SongSearchResult>
     suspend fun searchLaCuerda(query: String, limit: Int = 20): List<SongSearchResult>
     suspend fun searchAcordesWeb(query: String, limit: Int = 20): List<SongSearchResult>
+    suspend fun searchGuitareTab(query: String, limit: Int = 20): List<SongSearchResult>
     suspend fun searchChordU(query: String, limit: Int = 20): List<SongSearchResult>
     suspend fun chordUYouTube(videoId: String, resolved: ResolvedSearch): List<SongSearchResult>
     suspend fun loadSheet(result: SongSearchResult): ChordSheet
@@ -149,6 +150,17 @@ class ChordsApi(
         return parseAcordesWebSearch(body).take(limit)
     }
 
+    override suspend fun searchGuitareTab(query: String, limit: Int): List<SongSearchResult> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val url = URLBuilder("$GUITARETAB_BASE/fetch/").apply {
+            parameters.append("type", "tab")
+            parameters.append("query", trimmed)
+        }.buildString()
+        val body = fetchHtml(url) ?: return emptyList()
+        return parseGuitareTabSearch(body).take(limit)
+    }
+
     override suspend fun searchChordU(query: String, limit: Int): List<SongSearchResult> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return emptyList()
@@ -203,6 +215,10 @@ class ChordsApi(
         SOURCE_CHORDU -> {
             val html = fetchHtml(result.url) ?: error("No se pudo cargar ChordU")
             parseChordUSheet(html, result.url, result.song, result.artist)
+        }
+        SOURCE_GUITARETAB -> {
+            val html = fetchHtml(result.url) ?: error("No se pudo cargar GuitareTab")
+            parseGuitareTabSheet(html, result.url, result.song, result.artist)
         }
         else -> sheet(result.tabId)
     }
@@ -304,12 +320,58 @@ class ChordsApi(
             val title = jsonField(body, "title")?.takeIf { it.isNotBlank() } ?: continue
             return title to jsonField(body, "author_name")
         }
+        if (isYouTube) {
+            val videoId = extractYouTubeId(link)
+            val watchUrl = videoId?.let { "https://www.youtube.com/watch?v=$it" } ?: canonical
+            val html = runCatching {
+                client.get(watchUrl) {
+                    header(HttpHeaders.UserAgent, BROWSER_USER_AGENT)
+                    header(HttpHeaders.AcceptLanguage, "es-ES,es;q=0.9,en;q=0.8")
+                }.bodyAsText()
+            }.getOrNull()
+            if (html != null) return parseYouTubePageMetadata(html)
+        }
         return null
     }
 
     private fun jsonField(body: String, key: String): String? = runCatching {
         Json.parseToJsonElement(body).jsonObject[key]?.jsonPrimitive?.contentOrNull
     }.getOrNull()
+}
+
+/** Atributos de una etiqueta `<meta>` del HTML de YouTube. */
+private fun metaContent(html: String, vararg keys: String): String? {
+    val metas = Regex("(?is)<meta\\s+[^>]*>").findAll(html)
+    for (meta in metas) {
+        val tag = meta.value
+        val name = Regex("(?i)(?:property|name|itemprop)=['\"]([^'\"]+)['\"]")
+            .find(tag)?.groupValues?.get(1)?.lowercase() ?: continue
+        if (keys.none { name == it.lowercase() }) continue
+        val content = Regex("(?i)content=([\"'])(.*?)\\1", RegexOption.DOT_MATCHES_ALL)
+            .find(tag)?.groupValues?.get(2) ?: continue
+        val clean = decodeHtmlEntities(content).trim()
+        if (clean.isNotEmpty()) return clean
+    }
+    return null
+}
+
+/**
+ * Lee título y canal de la página de un vídeo de YouTube cuando oEmbed falla
+ * (vídeos con restricciones de inserción, por ejemplo). Devuelve null si no
+ * encuentra un título.
+ */
+internal fun parseYouTubePageMetadata(html: String): Pair<String, String?>? {
+    val title = metaContent(html, "og:title", "twitter:title", "title")
+        ?: Regex("\"(?:title|videoDetailsTitle)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
+            .find(html)?.groupValues?.get(1)?.let(::decodeJsonEscapes)?.trim()
+        ?: return null
+    val author = metaContent(html, "og:site_name", "author").takeIf { it != "YouTube" }
+        ?: Regex("\"(?:ownerChannelName|author)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
+            .find(html)?.groupValues?.get(1)?.let(::decodeJsonEscapes)?.trim()
+        ?: Regex("(?is)<link[^>]*itemprop=['\"]name['\"][^>]*content=['\"]([^'\"]+)['\"]")
+            .find(html)?.groupValues?.get(1)?.trim()
+            ?.takeIf { it.isNotEmpty() && it != "YouTube" }
+    return title to author
 }
 
 /** Búsqueda resuelta a partir del texto o enlace que escribe el usuario. */

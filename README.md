@@ -21,10 +21,15 @@ Sin cuentas, sin anuncios y sin subir tus datos a ningún sitio.
 - **Punteo**: patrones de arpegio (básico, descendente, Travis, vals) dibujados en
   tablatura sobre los acordes de la canción, más un enlace a la tablatura completa.
 - **Exportar MusicXML**: guarda la canción abierta como partitura MusicXML 4.0
-  (`.musicxml`) con tablatura para guitarra o ukelele, acordes con su diagrama y la
-  letra, lista para abrir en MuseScore, Guitar Pro, TuxGuitar u otros programas.
-  En Android se elige la carpeta con el selector del sistema; en Windows, con el
-  diálogo de guardar archivo.
+  (`.musicxml`) con tablatura para guitarra o ukelele, acordes con su diagrama, la
+  letra alineada bajo los acordes y el patrón de punteo elegido (incluido Vals en
+  3/4; compás manual 4/4, 3/4 o 6/8). Respeta la cejilla y la afinación (estándar,
+  Drop D o Eb), las repeticiones (`x2`, `(4x)`, `%`) y añade tempo, créditos y la
+  atribución de la fuente. En Android también se comparte con otras apps y, desde
+  Guardadas, se exportan todas las canciones de una vez a una carpeta; en Windows
+  se elige el destino con el diálogo de archivo.
+- **Hoja manual**: si ninguna fuente tiene la canción, se crea una hoja local
+  pegando la letra y los acordes; se guarda en el dispositivo y se abre sin conexión.
 - **Historial**: canciones abiertas sin repetidos; si una canción se busca varias veces,
   cuenta y aparece una sola vez. En la búsqueda también salen las últimas canciones.
 - **Guardadas**: todas las canciones que guardes, con su tonalidad y su cejilla. Se
@@ -41,10 +46,10 @@ Todo se guarda en el propio dispositivo en un archivo JSON; no hay servidor prop
 La primera búsqueda se hace en la API pública y gratuita de
 [free-chords.com](https://www.free-chords.com). Si esa biblioteca no tiene la canción,
 la app prueba automáticamente con [LaCuerda.net](https://acordes.lacuerda.net),
-[AcordesWeb](https://acordesweb.com) y, como último recurso,
-[ChordU](https://chordu.com). ChordU genera una hoja de acordes para cada vídeo de
-YouTube, así que un enlace de YouTube puede abrirse aunque no exista una tablatura
-escrita en las otras fuentes.
+[AcordesWeb](https://acordesweb.com), [GuitareTab](https://www.guitaretab.com) y, como
+último recurso, [ChordU](https://chordu.com). ChordU genera una hoja de acordes para
+cada vídeo de YouTube, así que un enlace de YouTube puede abrirse aunque no exista una
+tablatura escrita en las otras fuentes. Si ninguna la tiene, siempre queda la hoja manual.
 
 La app pide cada canción cuando la abres, no descarga catálogos completos y enlaza
 siempre a la página original. Los acordes y la letra pertenecen a sus autores y a las
@@ -73,7 +78,7 @@ composeApp/src/
 │   ├── App.kt                 # Navegación y estructura
 │   ├── data/
 │   │   ├── ChordsApi.kt       # Free-chords, fuentes externas y metadatos oEmbed
-│   │   ├── ExternalChords.kt  # LaCuerda, AcordesWeb y ChordU: búsqueda y hojas
+│   │   ├── ExternalChords.kt  # LaCuerda, AcordesWeb, GuitareTab y ChordU: búsqueda y hojas
 │   │   ├── MediaLinks.kt      # Enlaces de YouTube/Spotify y limpieza de títulos
 │   │   └── SongStore.kt       # Guardadas, historial único, resumen mensual (JSON)
 │   ├── music/
@@ -104,7 +109,7 @@ Requisitos: JDK 17 y Android SDK 36.
 # Tests de la lógica
 .\gradlew.bat :composeApp:desktopTest
 
-# Comprobar que las cuatro fuentes de acordes siguen respondiendo (necesita red)
+# Comprobar que las cinco fuentes de acordes siguen respondiendo (necesita red)
 .\gradlew.bat :composeApp:desktopTest -Psmoke=true --tests "*SourceSmokeTest*"
 
 # APK de depuración
@@ -122,15 +127,15 @@ Requisitos: JDK 17 y Android SDK 36.
 
 La versión de Windows queda en
 `composeApp\build\compose\binaries\main\app\GuitarChords\`, el instalador en
-`composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.6.0.exe` y el APK en
+`composeApp\build\compose\binaries\main-release\exe\GuitarChords-1.7.0.exe` y el APK en
 `composeApp\build\outputs\apk\`.
 
 El flujo de GitHub Actions (`.github/workflows/build.yml`) ejecuta todos estos pasos
 (tests, APK, instalador EXE, ZIP y artefactos) en cada push a `main` o tag `v*`.
 
 Cada lunes, el flujo `.github/workflows/sources.yml` comprueba que free-chords.com,
-LaCuerda.net, AcordesWeb y ChordU siguen devolviendo acordes. Si alguna cambia su HTML,
-el test falla y se abre un aviso en el repositorio.
+LaCuerda.net, AcordesWeb, GuitareTab y ChordU siguen devolviendo acordes. Si alguna
+cambia su HTML, el test falla y se abre un aviso en el repositorio.
 
 ### Si la carpeta del proyecto tiene tildes
 
@@ -148,6 +153,15 @@ subst P: /D
 ```
 
 ## Versión
+
+1.7.0 — MusicXML más completo: letra alineada bajo cada acorde, repeticiones (`x2`,
+`(4x)`, `x2`…`x9` y `%` para duplicar), cejilla y transposición escritas en el tono
+que suena, afinaciones estándar, Drop D y Eb, barras de cejilla en los diagramas,
+tempo, créditos y atribución de la fuente. Se elige el patrón de punteo y el compás
+(automático, 4/4, 3/4 o 6/8), las partituras se pueden compartir con otras apps en
+Android y exportar todas las canciones guardadas a una carpeta. Nueva fuente
+GuitareTab y hojas manuales locales cuando ninguna fuente tiene la canción. Mejor
+limpieza de títulos de YouTube (emojis, hashtags, directos, acústicos, remaster…).
 
 1.6.0 — exporta la canción abierta a MusicXML 4.0 (`.musicxml`): una parte de
 tablatura para guitarra o ukelele con un compás por acorde, el patrón de punteo, los

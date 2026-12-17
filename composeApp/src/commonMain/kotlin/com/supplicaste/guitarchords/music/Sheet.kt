@@ -5,7 +5,22 @@ enum class SheetLineKind { SECTION, CHORDS, LYRICS, EMPTY }
 data class SheetLine(val text: String, val kind: SheetLineKind)
 
 private val SECTION_REGEX = Regex("^\\[(.+)]$")
-private val REPEAT_TOKENS = setOf("x2", "x3", "x4", "x5", "x6", "|", "||", "%", "(x2)", "(x3)", "(x4)")
+private val REPEAT_TOKENS: Set<String> = buildSet {
+    add("|")
+    add("||")
+    add("%")
+    for (times in 2..9) {
+        add("x$times")
+        add("X$times")
+        add("(${times}x)")
+        add("(${times}X)")
+        add("(x$times)")
+        add("(X$times)")
+    }
+}
+
+internal fun isChordOrRepeatToken(token: String): Boolean =
+    isChordToken(token) || token in REPEAT_TOKENS
 
 /**
  * Notación latina que usan muchas hojas en español: DO, REm, SOL#.

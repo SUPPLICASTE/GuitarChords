@@ -1,14 +1,28 @@
 package com.supplicaste.guitarchords.music
 
+import kotlin.math.abs
+
 /**
  * Exportador de la canción a MusicXML 4.0 (partwise).
  *
  * Genera una parte de tablatura para el instrumento elegido: cada acorde de las
- * líneas de acordes se convierte en un compás de 4/4 con el patrón de punteo,
- * el símbolo del acorde con su diagrama (si se conoce la forma) y las secciones
- * y letras como indicaciones. Las líneas ya vienen transpuestas por la app; la
- * cejilla no se aplica a la partitura: se escribe en la tonalidad mostrada.
+ * líneas de acordes se convierte en un compás con el patrón de punteo, el
+ * símbolo del acorde con su diagrama (si se conoce la forma) y la letra
+ * alineada bajo los acordes. Las secciones van como indicaciones y las
+ * repeticiones como barras de repetición.
+ *
+ * Las líneas de la hoja ya vienen transpuestas por la app (tono que suena). Si
+ * el plan lleva cejilla, la partitura se escribe en la tonalidad de las formas
+ * (tono que se toca) y se indica con `<capo>` y `<transpose>`.
  */
+
+/** Compás de la partitura: negras por compás y pasos de corchea. */
+enum class MusicXmlMeter(val beats: Int, val beatType: Int, val steps: Int) {
+    FOUR_FOUR(4, 4, 8),
+    THREE_FOUR(3, 4, 6),
+    SIX_EIGHT(6, 8, 6),
+}
+
 private data class TuningString(
     val step: String,
     val alter: Int,
@@ -32,18 +46,185 @@ private val UKULELE_TUNING = listOf(
     TuningString("A", 0, 4, 69),
 )
 
-private fun tuningFor(instrument: Instrument): List<TuningString> = when (instrument) {
+private fun standardTuning(instrument: Instrument): List<TuningString> = when (instrument) {
     Instrument.GUITAR -> GUITAR_TUNING
     Instrument.UKULELE -> UKULELE_TUNING
 }
 
+private fun mod12(value: Int): Int = ((value % 12) + 12) % 12
+
+/**
+ * Convierte una etiqueta de afinación («D», «Eb», «F#», «e») en la cuerda más
+ * cercana a la afinación estándar del instrumento. En Drop D, «D» cae en Re2
+ * (la sexta cuerda), no en Re3.
+ */
+private fun parseTuningLabel(label: String, standard: TuningString): TuningString {
+    val trimmed = label.trim()
+    if (trimmed.isEmpty()) return standard
+    val first = trimmed[0].uppercaseChar()
+    val stepSemitone = when (first) {
+        'C' -> 0
+        'D' -> 2
+        'E' -> 4
+        'F' -> 5
+        'G' -> 7
+        'A' -> 9
+        'B' -> 11
+        else -> return standard
+    }
+    var alter = 0
+    for (i in 1 until trimmed.length) {
+        when (trimmed[i]) {
+            '#' -> alter++
+            'b' -> alter--
+            else -> Unit
+        }
+    }
+    val pc = mod12(stepSemitone + alter)
+    val standardPc = mod12(standard.midi)
+    val base = standard.midi - standardPc + pc
+    val midi = listOf(base - 12, base, base + 12).minByOrNull { abs(it - standard.midi) } ?: base
+    val octave = (midi - alter - stepSemitone) / 12 - 1
+    return TuningString(first.toString(), alter, octave, midi)
+}
+
+/** Afinación de la partitura a partir de las etiquetas aconsejadas por el plan. */
+private fun tuningFor(instrument: Instrument, labels: List<String>): List<TuningString> {
+    val standard = standardTuning(instrument)
+    if (labels.size != standard.size) return standard
+    return labels.mapIndexed { index, label -> parseTuningLabel(label, standard[index]) }
+}
+
+/** ¿La armadura resultante se escribe con bemoles? */
+private fun preferFlatKey(tonicPc: Int, minor: Boolean, fallback: Boolean): Boolean {
+    val pc = mod12(tonicPc)
+    return if (!minor) {
+        val flatMajors = setOf(5, 10, 3, 8)
+        val ambiguousMajors = setOf(1, 6, 11)
+        pc in flatMajors || (pc in ambiguousMajors && fallback)
+    } else {
+        val flatMinors = setOf(0, 2, 7, 5)
+        val ambiguousMinors = setOf(3, 8, 10)
+        pc in flatMinors || (pc in ambiguousMinors && fallback)
+    }
+}
+
+/** Tonalidad escrita en la partitura: la de la hoja traspuesta por la cejilla. */
+private fun writtenKey(key: KeyGuess?, capoFret: Int): KeyGuess? {
+    if (key == null) return null
+    val tonic = mod12(key.tonic - capoFret)
+    return key.copy(
+        tonic = tonic,
+        preferFlat = preferFlatKey(tonic, key.minor, key.preferFlat),
+    )
+}
+
 private data class SheetDirection(val section: Boolean, val text: String)
 
-private data class MeasureSpec(val chord: String?, val directions: List<SheetDirection>)
+private data class WordToken(val text: String, val start: Int, val end: Int)
 
-private const val DIVISIONS = 2
-private const val STEPS_PER_MEASURE = 8
+private val WORD_REGEX = Regex("\\S+")
 
+private fun wordTokens(line: String): List<WordToken> =
+    WORD_REGEX.findAll(line).map { WordToken(it.value, it.range.first, it.range.last + 1) }.toList()
+
+private val CHORD_TRAILING_PUNCTUATION = charArrayOf(',', '.', ':', ';', '|', ')')
+
+private fun cleanChordToken(token: String): String? {
+    val clean = token.trim().trimEnd(*CHORD_TRAILING_PUNCTUATION)
+    if (clean.isEmpty() || !isChordToken(clean)) return null
+    if (parseChordName(clean) == null) return null
+    return clean
+}
+
+private data class ChordBlock(
+    val tokens: List<WordToken>,
+    val chords: List<String>,
+    var lyricRaw: String? = null,
+    var repeatTimes: Int? = null,
+    var directions: List<SheetDirection> = emptyList(),
+)
+
+private data class Measure(
+    val chord: String?,
+    val directions: List<SheetDirection> = emptyList(),
+    val lyric: String = "",
+    val repeatForward: Boolean = false,
+    val repeatBackwardTimes: Int? = null,
+)
+
+private enum class LastLineKind { NONE, CHORDS, LYRICS, OTHER }
+
+private val REPEAT_TIMES_REGEX = Regex("""^\(?(?:[xX]([2-9])|([2-9])[xX])\)?$""")
+
+private fun repeatTimesOf(token: String): Int? {
+    val match = REPEAT_TIMES_REGEX.find(token.trim()) ?: return null
+    return match.groupValues[1].ifEmpty { match.groupValues[2] }.toIntOrNull()
+}
+
+private fun repeatDirectiveTimes(tokens: List<String>): Int? {
+    val explicit = tokens.mapNotNull(::repeatTimesOf).lastOrNull()
+    val hasBarRepeat = tokens.any { it == "||" }
+    return when {
+        explicit != null -> explicit
+        hasBarRepeat -> 2
+        else -> null
+    }
+}
+
+private fun isRepeatDirectiveLine(tokens: List<String>): Boolean =
+    tokens.isNotEmpty() && tokens.all {
+        it == "|" || it == "||" || it == "%" || repeatTimesOf(it) != null
+    }
+
+/** Reparte las palabras de [text] en [count] grupos contiguos lo más parejos posible. */
+private fun splitWords(text: String, count: Int): List<String> {
+    if (count <= 0) return emptyList()
+    val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val result = MutableList(count) { "" }
+    if (words.isEmpty()) return result
+    if (words.size <= count) {
+        words.forEachIndexed { index, word -> result[index] = word }
+        return result
+    }
+    val buckets = MutableList(count) { mutableListOf<String>() }
+    for ((index, word) in words.withIndex()) {
+        val bucket = (index.toLong() * count / words.size).toInt().coerceIn(0, count - 1)
+        buckets[bucket] += word
+    }
+    for (i in 0 until count) result[i] = buckets[i].joinToString(" ")
+    return result
+}
+
+/**
+ * Trocea la letra según las columnas de los acordes: cada trozo empieza en la
+ * primera palabra que cae en la columna del acorde o después. Si la letra no
+ * queda alineada (un solo trozo con varias palabras), se reparte por palabras.
+ */
+private fun lyricsChunks(tokens: List<WordToken>, rawLyrics: String?): List<String> {
+    if (tokens.isEmpty()) return emptyList()
+    val lyrics = rawLyrics?.trim().orEmpty()
+    if (lyrics.isEmpty()) return List(tokens.size) { "" }
+    if (tokens.size == 1) return listOf(lyrics)
+    val words = wordTokens(lyrics)
+    val boundaries = IntArray(tokens.size)
+    boundaries[0] = 0
+    for (i in 1 until tokens.size) {
+        val column = tokens[i].start
+        boundaries[i] = words.firstOrNull { it.start >= column }?.start ?: lyrics.length
+    }
+    val chunks = tokens.indices.map { i ->
+        val start = boundaries[i]
+        val end = if (i + 1 < tokens.size) boundaries[i + 1] else lyrics.length
+        if (end <= start) "" else lyrics.substring(start, end).trim()
+    }
+    val nonEmpty = chunks.filter { it.isNotEmpty() }
+    if (nonEmpty.isEmpty()) return List(tokens.size) { "" }
+    if (nonEmpty.size == 1 && nonEmpty[0].split(Regex("\\s+")).size > 1) {
+        return splitWords(lyrics, tokens.size)
+    }
+    return chunks
+}
 private val INVALID_FILE_CHARS = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]")
 
 private val RESERVED_FILE_NAMES = setOf(
@@ -89,14 +270,6 @@ private fun escapeXml(value: String): String {
         }
     }
 }
-
-private fun chordTokens(line: String): List<String> =
-    line.split(Regex("\\s+")).mapNotNull { token ->
-        val clean = token.trim().trimEnd(',', '.', ':', ';', '|', ')')
-        if (clean.isEmpty() || !isChordToken(clean)) return@mapNotNull null
-        if (parseChordName(clean) == null) return@mapNotNull null
-        clean
-    }
 
 private fun accidentalAt(text: String, start: Int): Pair<String, Int>? {
     if (start >= text.length) return null
@@ -172,12 +345,30 @@ private fun fifthsFor(key: KeyGuess?): Int? {
     return table[((majorTonic % 12) + 12) % 12]
 }
 
+/** Texto de derechos: atribución de la fuente si es una URL web y uso personal. */
+private fun rightsText(sourceName: String, sourceUrl: String): String {
+    val name = sourceName.trim()
+    val url = sourceUrl.trim()
+    val hasUrl = url.startsWith("http://", ignoreCase = true) ||
+        url.startsWith("https://", ignoreCase = true)
+    return when {
+        name.isNotEmpty() && hasUrl -> "Acordes de $name ($url). Uso personal."
+        name.isNotEmpty() -> "Acordes de $name. Uso personal."
+        hasUrl -> "Acordes de $url. Uso personal."
+        else -> "Uso personal."
+    }
+}
+
 /**
  * Construye un MusicXML 4.0 partwise de la canción.
  *
  * @param lines líneas de la hoja ya transpuestas (las que se muestran en pantalla).
- * @param plan plan de la canción abierta (tonalidad y acordes de respaldo).
+ * @param plan plan de la canción abierta (tonalidad, cejilla y afinación).
  * @param pattern patrón de punteo; por defecto el primero del instrumento.
+ * @param meter compás de la partitura (4/4, 3/4 o 6/8).
+ * @param tempoBpm velocidad de la indicación de tempo.
+ * @param sourceName nombre legible de la fuente de los acordes, para la atribución.
+ * @param sourceUrl URL web de la fuente; solo se cita si empieza por http(s).
  */
 fun buildMusicXml(
     title: String,
@@ -186,52 +377,142 @@ fun buildMusicXml(
     instrument: Instrument,
     plan: SongPlan,
     pattern: PickingPattern? = null,
+    meter: MusicXmlMeter = MusicXmlMeter.FOUR_FOUR,
+    tempoBpm: Int = 90,
+    sourceName: String = "",
+    sourceUrl: String = "",
 ): String {
-    val pending = mutableListOf<SheetDirection>()
-    val measures = mutableListOf<MeasureSpec>()
+    val blocks = mutableListOf<ChordBlock>()
+    val pendingSections = mutableListOf<SheetDirection>()
+    var pendingLyric: String? = null
+    var lastKind = LastLineKind.NONE
 
     for (line in lines) {
         when (line.kind) {
-            SheetLineKind.SECTION -> if (line.text.isNotBlank()) {
-                pending += SheetDirection(section = true, text = line.text)
-            }
-            SheetLineKind.LYRICS -> if (line.text.isNotBlank()) {
-                pending += SheetDirection(section = false, text = line.text)
-            }
             SheetLineKind.EMPTY -> Unit
+            SheetLineKind.SECTION -> if (line.text.isNotBlank()) {
+                pendingSections += SheetDirection(section = true, text = line.text.trim())
+                lastKind = LastLineKind.OTHER
+            }
             SheetLineKind.CHORDS -> {
-                val chords = chordTokens(line.text)
-                if (chords.isNotEmpty()) {
-                    for (chord in chords) {
-                        measures += MeasureSpec(chord = chord, directions = pending.toList())
-                        pending.clear()
+                val tokens = wordTokens(line.text)
+                val chordTokens = tokens.filter { cleanChordToken(it.text) != null }
+                if (chordTokens.isEmpty()) {
+                    val directiveTimes = repeatDirectiveTimes(tokens.map { it.text })
+                    if (directiveTimes != null && blocks.isNotEmpty()) {
+                        blocks[blocks.lastIndex].repeatTimes = directiveTimes
                     }
+                    continue
+                }
+                val chords = chordTokens.mapNotNull { cleanChordToken(it.text) }
+                val block = ChordBlock(
+                    tokens = chordTokens,
+                    chords = chords,
+                    lyricRaw = pendingLyric,
+                    repeatTimes = repeatDirectiveTimes(tokens.map { it.text }),
+                    directions = pendingSections.toList(),
+                )
+                pendingLyric = null
+                pendingSections.clear()
+                blocks += block
+                lastKind = LastLineKind.CHORDS
+            }
+            SheetLineKind.LYRICS -> {
+                val text = line.text.trim()
+                if (text.isEmpty()) continue
+                val tokens = wordTokens(text).map { it.text }
+                if (isRepeatDirectiveLine(tokens)) {
+                    if (blocks.isNotEmpty()) {
+                        val times = repeatDirectiveTimes(tokens)
+                        if (tokens.any { it == "%" }) {
+                            val copies = times ?: 1
+                            val source = blocks.last()
+                            repeat(copies) {
+                                blocks += source.copy(directions = emptyList(), repeatTimes = null)
+                            }
+                        } else if (times != null) {
+                            blocks[blocks.lastIndex].repeatTimes = times
+                        }
+                    }
+                } else if (lastKind == LastLineKind.CHORDS && blocks.isNotEmpty() && blocks.last().lyricRaw == null) {
+                    blocks.last().lyricRaw = text
+                    lastKind = LastLineKind.LYRICS
+                } else if (lastKind == LastLineKind.LYRICS && blocks.isNotEmpty() && blocks.last().lyricRaw != null) {
+                    blocks.last().lyricRaw = blocks.last().lyricRaw.orEmpty() + " " + text
+                } else {
+                    pendingLyric = listOfNotNull(pendingLyric, text).joinToString(" ")
+                    lastKind = LastLineKind.OTHER
                 }
             }
         }
     }
+    if (pendingLyric != null && blocks.isNotEmpty()) {
+        val last = blocks.last()
+        last.lyricRaw = last.lyricRaw?.let { "$it $pendingLyric" } ?: pendingLyric
+        pendingLyric = null
+    }
 
-    if (measures.isEmpty()) {
-        for (chord in plan.playChords.filter { it.isNotBlank() }) {
-            measures += MeasureSpec(chord = chord, directions = pending.toList())
-            pending.clear()
+    val capoFret = plan.capo.fret.coerceAtLeast(0)
+    val key = writtenKey(plan.key, capoFret)
+    val preferFlat = key?.preferFlat ?: false
+    val tuning = tuningFor(instrument, plan.tuning.strings)
+    val rawSteps = (pattern ?: pickingPatterns(instrument).first()).steps.take(meter.steps)
+    val steps = if (rawSteps.size < meter.steps) {
+        rawSteps + List(meter.steps - rawSteps.size) { -1 }
+    } else {
+        rawSteps
+    }
+    fun writeChord(raw: String): String =
+        if (capoFret == 0) raw else transposeChord(raw, -capoFret, preferFlat)
+
+    val measures = mutableListOf<Measure>()
+    if (blocks.isNotEmpty()) {
+        for (block in blocks) {
+            val chunks = lyricsChunks(block.tokens, block.lyricRaw)
+            block.chords.forEachIndexed { index, chord ->
+                measures += Measure(
+                    chord = writeChord(chord),
+                    directions = if (index == 0) block.directions else emptyList(),
+                    lyric = chunks.getOrElse(index) { "" },
+                    repeatForward = index == 0 && block.repeatTimes != null,
+                )
+            }
+            val times = block.repeatTimes
+            if (times != null && block.chords.isNotEmpty()) {
+                val last = measures.lastIndex
+                measures[last] = measures[last].copy(repeatBackwardTimes = times)
+            }
+        }
+        if (pendingSections.isNotEmpty()) {
+            val last = measures.lastIndex
+            measures[last] = measures[last].copy(
+                directions = measures[last].directions + pendingSections.toList(),
+            )
+        }
+    } else {
+        val fallbackChords = plan.originalChords.filter { it.isNotBlank() }
+        val allLyrics = pendingLyric.orEmpty().trim()
+        if (fallbackChords.isNotEmpty()) {
+            val chunks = splitWords(allLyrics, fallbackChords.size)
+            fallbackChords.forEachIndexed { index, chord ->
+                measures += Measure(
+                    chord = writeChord(chord),
+                    directions = if (index == 0) pendingSections.toList() else emptyList(),
+                    lyric = chunks[index],
+                )
+            }
+        } else {
+            measures += Measure(
+                chord = null,
+                directions = pendingSections.toList(),
+                lyric = allLyrics,
+            )
         }
     }
-    if (measures.isNotEmpty() && pending.isNotEmpty()) {
-        val last = measures.removeAt(measures.lastIndex)
-        measures += last.copy(directions = last.directions + pending)
-        pending.clear()
-    }
-    if (measures.isEmpty()) {
-        measures += MeasureSpec(chord = null, directions = pending.toList())
-        pending.clear()
-    }
 
-    val tuning = tuningFor(instrument)
-    val steps = (pattern ?: pickingPatterns(instrument).first()).steps
-        .take(STEPS_PER_MEASURE)
-        .let { if (it.size < STEPS_PER_MEASURE) it + List(STEPS_PER_MEASURE - it.size) { -1 } else it }
-    val preferFlat = plan.key?.preferFlat ?: false
+    val displayTitle = title.ifBlank { "Canción" }
+    val bpm = tempoBpm.coerceIn(20, 400)
+    val rights = rightsText(sourceName, sourceUrl)
 
     val xml = StringBuilder()
     xml.appendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
@@ -241,14 +522,29 @@ fun buildMusicXml(
     )
     xml.appendLine("<score-partwise version=\"4.0\">")
     xml.appendLine("  <work>")
-    xml.appendLine("    <work-title>${escapeXml(title.ifBlank { "Canción" })}</work-title>")
+    xml.appendLine("    <work-title>${escapeXml(displayTitle)}</work-title>")
     xml.appendLine("  </work>")
     xml.appendLine("  <identification>")
     if (artist.isNotBlank()) {
         xml.appendLine("    <creator type=\"artist\">${escapeXml(artist)}</creator>")
     }
+    xml.appendLine("    <rights>${escapeXml(rights)}</rights>")
     xml.appendLine("    <encoding><software>GuitarChords</software></encoding>")
     xml.appendLine("  </identification>")
+    xml.appendLine("  <credit page=\"1\">")
+    xml.appendLine("    <credit-type>title</credit-type>")
+    xml.appendLine("    <credit-words>${escapeXml(displayTitle)}</credit-words>")
+    xml.appendLine("  </credit>")
+    if (artist.isNotBlank()) {
+        xml.appendLine("  <credit page=\"1\">")
+        xml.appendLine("    <credit-type>subtitle</credit-type>")
+        xml.appendLine("    <credit-words>${escapeXml(artist)}</credit-words>")
+        xml.appendLine("  </credit>")
+    }
+    xml.appendLine("  <credit page=\"1\">")
+    xml.appendLine("    <credit-type>rights</credit-type>")
+    xml.appendLine("    <credit-words>${escapeXml(rights)}</credit-words>")
+    xml.appendLine("  </credit>")
     xml.appendLine("  <part-list>")
     xml.appendLine("    <score-part id=\"P1\">")
     xml.appendLine("      <part-name>${escapeXml(instrument.label)}</part-name>")
@@ -267,20 +563,30 @@ fun buildMusicXml(
     measures.forEachIndexed { index, measure ->
         xml.appendLine("    <measure number=\"${index + 1}\">")
         if (index == 0) {
-            appendAttributes(xml, tuning, plan.key)
+            appendAttributes(xml, tuning, key, meter, capoFret)
+            appendTempo(xml, bpm)
+        }
+        if (measure.repeatForward) {
+            xml.appendLine(
+                "      <barline location=\"left\"><bar-style>heavy-light</bar-style>" +
+                    "<repeat direction=\"forward\"/></barline>",
+            )
         }
         measure.directions.forEach { appendDirection(xml, it) }
         if (measure.chord != null) {
             appendHarmony(xml, measure.chord, instrument)
-            appendPicking(xml, measure.chord, instrument, tuning, steps, preferFlat)
+            appendPicking(xml, measure.chord, instrument, tuning, steps, preferFlat, measure.lyric)
         } else {
-            xml.appendLine(
-                "      <note><rest measure=\"yes\"/><duration>8</duration><voice>1</voice>" +
-                    "<type>whole</type></note>",
-            )
+            appendRestMeasure(xml, meter, measure.lyric)
         }
-        if (index == measures.lastIndex) {
-            xml.appendLine("      <barline location=\"right\"><bar-style>light-heavy</bar-style></barline>")
+        val repeatBack = measure.repeatBackwardTimes
+        when {
+            repeatBack != null -> xml.appendLine(
+                "      <barline location=\"right\"><bar-style>light-heavy</bar-style>" +
+                    "<repeat direction=\"backward\" times=\"$repeatBack\"/></barline>",
+            )
+            index == measures.lastIndex ->
+                xml.appendLine("      <barline location=\"right\"><bar-style>light-heavy</bar-style></barline>")
         }
         xml.appendLine("    </measure>")
     }
@@ -289,16 +595,25 @@ fun buildMusicXml(
     xml.appendLine("</score-partwise>")
     return xml.toString()
 }
+private const val DIVISIONS = 2
 
-private fun appendAttributes(xml: StringBuilder, tuning: List<TuningString>, key: KeyGuess?) {
+private fun appendAttributes(
+    xml: StringBuilder,
+    tuning: List<TuningString>,
+    key: KeyGuess?,
+    meter: MusicXmlMeter,
+    capoFret: Int,
+) {
     xml.appendLine("      <attributes>")
     xml.appendLine("        <divisions>$DIVISIONS</divisions>")
     val fifths = fifthsFor(key)
-    if (fifths != null) {
-        val mode = if (key?.minor == true) "minor" else "major"
+    if (fifths != null && key != null) {
+        val mode = if (key.minor) "minor" else "major"
         xml.appendLine("        <key><fifths>$fifths</fifths><mode>$mode</mode></key>")
     }
-    xml.appendLine("        <time><beats>4</beats><beat-type>4</beat-type></time>")
+    xml.appendLine(
+        "        <time><beats>${meter.beats}</beats><beat-type>${meter.beatType}</beat-type></time>",
+    )
     xml.appendLine("        <clef><sign>TAB</sign><line>5</line></clef>")
     xml.appendLine("        <staff-details>")
     xml.appendLine("          <staff-lines>${tuning.size}</staff-lines>")
@@ -311,13 +626,30 @@ private fun appendAttributes(xml: StringBuilder, tuning: List<TuningString>, key
         xml.appendLine("            <tuning-octave>${string.octave}</tuning-octave>")
         xml.appendLine("          </staff-tuning>")
     }
+    if (capoFret > 0) {
+        xml.appendLine("          <capo>$capoFret</capo>")
+    }
     xml.appendLine("        </staff-details>")
+    if (capoFret > 0) {
+        xml.appendLine("        <transpose><chromatic>$capoFret</chromatic></transpose>")
+    }
     xml.appendLine("      </attributes>")
 }
 
+private fun appendTempo(xml: StringBuilder, bpm: Int) {
+    xml.appendLine("      <direction placement=\"above\">")
+    xml.appendLine("        <direction-type>")
+    xml.appendLine("          <metronome>")
+    xml.appendLine("            <beat-unit>quarter</beat-unit>")
+    xml.appendLine("            <per-minute>$bpm</per-minute>")
+    xml.appendLine("          </metronome>")
+    xml.appendLine("        </direction-type>")
+    xml.appendLine("        <sound tempo=\"$bpm\"/>")
+    xml.appendLine("      </direction>")
+}
+
 private fun appendDirection(xml: StringBuilder, direction: SheetDirection) {
-    val placement = if (direction.section) "above" else "below"
-    xml.appendLine("      <direction placement=\"$placement\">")
+    xml.appendLine("      <direction placement=\"above\">")
     xml.appendLine("        <direction-type>")
     if (direction.section) {
         xml.appendLine("          <rehearsal>${escapeXml(direction.text)}</rehearsal>")
@@ -326,6 +658,20 @@ private fun appendDirection(xml: StringBuilder, direction: SheetDirection) {
     }
     xml.appendLine("        </direction-type>")
     xml.appendLine("      </direction>")
+}
+
+private fun lyricXml(lyric: String): String {
+    val text = lyric.trim()
+    if (text.isEmpty()) return ""
+    return "<lyric number=\"1\"><syllabic>single</syllabic>" +
+        "<text>${escapeXml(text)}</text></lyric>"
+}
+
+private fun appendRestMeasure(xml: StringBuilder, meter: MusicXmlMeter, lyric: String) {
+    xml.appendLine(
+        "      <note><rest measure=\"yes\"/><duration>${meter.steps}</duration><voice>1</voice>" +
+            "<type>whole</type>${lyricXml(lyric)}</note>",
+    )
 }
 
 private fun appendHarmony(xml: StringBuilder, chord: String, instrument: Instrument) {
@@ -352,19 +698,36 @@ private fun appendFrame(xml: StringBuilder, shape: ChordShape) {
     if (strings == 0 || pressed.isEmpty()) return
     val firstFret = shape.baseFret.coerceAtLeast(1)
     val frameFrets = maxOf(4, pressed.max() - firstFret + 1)
+    val hasMuted = shape.frets.any { it < 0 }
 
-    xml.appendLine("        <frame>")
+    xml.appendLine(if (hasMuted) "        <frame unplayed=\"x\">" else "        <frame>")
     xml.appendLine("          <frame-strings>$strings</frame-strings>")
     xml.appendLine("          <frame-frets>$frameFrets</frame-frets>")
     if (firstFret > 1) {
         xml.appendLine("          <first-fret>$firstFret</first-fret>")
     }
+    val minPressed = shape.frets.filter { it > 0 }.minOrNull()
+    val barreIndices = if (shape.isBarre && minPressed != null) {
+        shape.frets.indices.filter { shape.frets[it] == minPressed }
+    } else {
+        emptyList()
+    }
+    val useBarre = shape.isBarre && barreIndices.size >= 2
+    val barreStart = if (useBarre) barreIndices.first() else -1
+    val barreStop = if (useBarre) barreIndices.last() else -1
     // En MusicXML la cuerda 1 es la más aguda: se invierte el orden interno.
     for (index in shape.frets.lastIndex downTo 0) {
         val fret = shape.frets[index]
         if (fret < 0) continue
         val stringNumber = strings - index
-        xml.appendLine("          <frame-note><string>$stringNumber</string><fret>$fret</fret></frame-note>")
+        val barre = when (index) {
+            barreStart -> "<barre type=\"start\"/>"
+            barreStop -> "<barre type=\"stop\"/>"
+            else -> ""
+        }
+        xml.appendLine(
+            "          <frame-note><string>$stringNumber</string><fret>$fret</fret>$barre</frame-note>",
+        )
     }
     xml.appendLine("        </frame>")
 }
@@ -376,18 +739,25 @@ private fun appendPicking(
     tuning: List<TuningString>,
     steps: List<Int>,
     preferFlat: Boolean,
+    lyric: String,
 ) {
     val shape = shapeFor(chord, instrument)
-    for (step in steps) {
+    val lyricIndex = steps.indices.firstOrNull { index ->
+        val step = steps[index]
+        shape != null && step in tuning.indices && shape.fretOn(step) >= 0
+    } ?: 0
+    steps.forEachIndexed { index, step ->
         val fret = shape?.fretOn(step) ?: -1
+        val lyricPart = if (index == lyricIndex) lyricXml(lyric) else ""
         if (shape == null || step !in tuning.indices || fret < 0) {
             xml.appendLine(
-                "      <note><rest/><duration>1</duration><voice>1</voice><type>eighth</type></note>",
+                "      <note><rest/><duration>1</duration><voice>1</voice>" +
+                    "<type>eighth</type>$lyricPart</note>",
             )
-            continue
+            return@forEachIndexed
         }
         val midi = tuning[step].midi + fret
-        val pc = ((midi % 12) + 12) % 12
+        val pc = mod12(midi)
         val pitchName = pitchClassName(pc, preferFlat)
         val pitchStep = pitchName.substring(0, 1)
         val pitchAlter = when {
@@ -414,6 +784,9 @@ private fun appendPicking(
         xml.appendLine("            <fret>$fret</fret>")
         xml.appendLine("          </technical>")
         xml.appendLine("        </notations>")
+        if (lyricPart.isNotEmpty()) {
+            xml.appendLine("        $lyricPart")
+        }
         xml.appendLine("      </note>")
     }
 }

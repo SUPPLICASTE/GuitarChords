@@ -4,7 +4,9 @@ import com.supplicaste.guitarchords.data.ChordSheet
 import com.supplicaste.guitarchords.data.SearchLogEntry
 import com.supplicaste.guitarchords.data.SOURCE_CHORDU
 import com.supplicaste.guitarchords.data.SOURCE_FREE_CHORDS
+import com.supplicaste.guitarchords.data.SOURCE_GUITARETAB
 import com.supplicaste.guitarchords.data.SOURCE_LACUERDA
+import com.supplicaste.guitarchords.data.SOURCE_MANUAL
 import com.supplicaste.guitarchords.data.SavedSong
 import com.supplicaste.guitarchords.data.SongSearchResult
 import com.supplicaste.guitarchords.data.StoreData
@@ -13,6 +15,8 @@ import com.supplicaste.guitarchords.data.buildRecap
 import com.supplicaste.guitarchords.data.canonicalChordUUrl
 import com.supplicaste.guitarchords.data.canonicalSpotifyUrl
 import com.supplicaste.guitarchords.data.canonicalYouTubeUrl
+import com.supplicaste.guitarchords.data.cleanArtistName
+import com.supplicaste.guitarchords.data.cleanSongTitle
 import com.supplicaste.guitarchords.data.convertInlineChordSheet
 import com.supplicaste.guitarchords.data.distinctHistoryCount
 import com.supplicaste.guitarchords.data.extractYouTubeId
@@ -23,12 +27,16 @@ import com.supplicaste.guitarchords.data.parseAcordesWebSearch
 import com.supplicaste.guitarchords.data.parseAcordesWebSheet
 import com.supplicaste.guitarchords.data.parseChordUSearch
 import com.supplicaste.guitarchords.data.parseChordUSheet
+import com.supplicaste.guitarchords.data.parseGuitareTabSearch
+import com.supplicaste.guitarchords.data.parseGuitareTabSheet
 import com.supplicaste.guitarchords.data.parseLaCuerdaSearch
 import com.supplicaste.guitarchords.data.parseLaCuerdaSheet
 import com.supplicaste.guitarchords.data.parseSearchResponse
 import com.supplicaste.guitarchords.data.parseSheetResponse
+import com.supplicaste.guitarchords.data.parseYouTubePageMetadata
 import com.supplicaste.guitarchords.data.searchPhrases
 import com.supplicaste.guitarchords.data.songResultKey
+import com.supplicaste.guitarchords.data.sourceDisplayName
 import com.supplicaste.guitarchords.music.ChordQuality
 import com.supplicaste.guitarchords.music.Instrument
 import com.supplicaste.guitarchords.music.PICKING_PATTERNS
@@ -789,5 +797,123 @@ class ChordsTest {
         val sharp = parseSheet("F#  C#  G#m")
         assertFalse(prefersFlatNotation(sharp))
         assertEquals(listOf("F#", "C#", "G#m"), extractChords(sharp))
+    }
+
+    @Test
+    fun limpia_emojis_hashtags_y_sufijos_de_youtube() {
+        assertEquals("Song", cleanSongTitle("Song 🎸🔥 (Official Video) #rock #live"))
+        assertEquals("Canción", cleanSongTitle("Canción - En Vivo"))
+        assertEquals("Song", cleanSongTitle("Song (Live at Wembley)"))
+        assertEquals("Song", cleanSongTitle("Song - Acoustic Version"))
+        assertEquals("Song", cleanSongTitle("Song | Video Oficial"))
+        assertEquals("Canción", cleanSongTitle("Canción (feat. Otro)"))
+        assertEquals("Canción", cleanSongTitle("Canción #Music #Rock"))
+        assertEquals("Canción", cleanSongTitle("Canción | Audio Oficial"))
+
+        assertEquals("Oasis", cleanArtistName("Oasis - Topic"))
+        assertEquals("Oasis", cleanArtistName("Oasis Official"))
+        assertEquals("Oasis", cleanArtistName("Oasis 🎸"))
+    }
+
+    @Test
+    fun lee_titulo_y_canal_de_la_pagina_de_youtube() {
+        val html = """
+            <html><head>
+            <meta property="og:title" content="Oasis - Wonderwall (Official Video)">
+            <meta property="og:site_name" content="YouTube">
+            </head><body>
+            <script>var ytInitialPlayerResponse = {"videoDetails":{"title":"Oasis - Wonderwall"}};</script>
+            <script>var data = {"ownerChannelName":"OasisVEVO","author":"Oasis"};</script>
+            </body></html>
+        """.trimIndent()
+        val meta = parseYouTubePageMetadata(html)
+        assertEquals("Oasis - Wonderwall (Official Video)", meta?.first)
+        assertEquals("OasisVEVO", meta?.second)
+
+        val jsonOnly = """
+            <html><body><script>{"title":"Canci\u00f3n \"nueva\"","author":"Artista"}</script></body></html>
+        """.trimIndent()
+        val parsed = parseYouTubePageMetadata(jsonOnly)
+        assertEquals("Canción \"nueva\"", parsed?.first)
+        assertEquals("Artista", parsed?.second)
+
+        assertEquals(null, parseYouTubePageMetadata("<html><body>Sin datos</body></html>"))
+    }
+
+    @Test
+    fun lee_busqueda_y_hoja_de_guitaretab() {
+        fun row(artist: String, href: String, title: String) = """
+            <div class="gt-list__row">
+                <div class="gt-list__cell gt-list__cell-subtitle">
+                    <a href="/a/artista/" class="gt-link gt-link--secondary" title="$artist">$artist</a>
+                </div>
+                <div class="gt-list__cell gt-list__cell-title">
+                    <a href="$href" class="gt-link gt-link--primary" title="$title">$title</a>
+                </div>
+                <div class="gt-list__cell gt-list__cell-meta">100 hits</div>
+            </div>
+        """.trimIndent()
+
+        val searchHtml =
+            row("Oasis", "/o/oasis/197130.html", "Wonderwall drum") +
+                row("Oasis", "/o/oasis/13758.html", "Wonderwall tab (ver 3)") +
+                row("Oasis", "/o/oasis/274688.html", "Wonderwall chords")
+        val results = parseGuitareTabSearch(searchHtml)
+        assertEquals(3, results.size)
+        // Primero acordes, luego tablatura y al final batería.
+        assertEquals(
+            listOf(
+                "https://www.guitaretab.com/o/oasis/274688.html",
+                "https://www.guitaretab.com/o/oasis/13758.html",
+                "https://www.guitaretab.com/o/oasis/197130.html",
+            ),
+            results.map { it.url },
+        )
+        assertTrue(results.all { it.song == "Wonderwall" && it.artist == "Oasis" })
+        assertTrue(results.all { it.source == SOURCE_GUITARETAB })
+        assertTrue(results[0].rating > results[1].rating && results[1].rating > results[2].rating)
+
+        val sheetHtml = """
+            <html><head>
+            <title>Wonderwall chords with lyrics by Oasis for guitar and ukulele @ Guitaretab</title>
+            </head><body>
+            <h1 class="gt-hero__title">
+                Oasis
+                <span> &ndash; Wonderwall chords </span>
+            </h1>
+            <pre class="js-tab-fit-to-screen"><span class="js-tab-row" style="display: inline-block">Capo on 2</span>
+            <span class="js-tab-row js-empty-tab-row" style="display: inline-block"></span>
+            <span class="js-tab-row" style="display: inline-block">Intro: <span class="gt-chord js-tab-ch js-tapped">Em7</span>  <span class="gt-chord js-tab-ch js-tapped">G</span>  <span class="gt-chord js-tab-ch js-tapped">Dsus4</span>  <span class="gt-chord js-tab-ch js-tapped">A7sus4</span> (4x)</span>
+            <span class="js-tab-row js-empty-tab-row" style="display: inline-block"></span>
+            <div class="js-text-tab" style="display: inline-block"><span class="js-tab-row" style="display: block"><span class="gt-chord js-tab-ch js-tapped">Em7</span>        <span class="gt-chord js-tab-ch js-tapped">G</span>                             <span class="gt-chord js-tab-ch js-tapped">Dsus4</span>                  <span class="gt-chord js-tab-ch js-tapped">A7sus4</span></span><span class="js-tab-row" style="display: block">  Today is gonna be the day that they're gonna throw it back to you</span></div>
+            </pre></body></html>
+        """.trimIndent()
+        val url = "https://www.guitaretab.com/o/oasis/274688.html"
+        val sheet = parseGuitareTabSheet(sheetHtml, url)
+        assertEquals("Wonderwall", sheet.song)
+        assertEquals("Oasis", sheet.artist)
+        assertEquals(SOURCE_GUITARETAB, sheet.source)
+        assertEquals(url, sheet.url)
+        assertTrue(sheet.content.contains("Today is gonna be the day"))
+        assertTrue(sheet.content.contains("[Intro]"))
+        assertTrue(sheet.content.contains("Em7"))
+        assertFalse(sheet.content.contains("<span"))
+        assertTrue(sheet.chords.contains("Em7"))
+        assertTrue(sheet.chords.contains("G"))
+        assertTrue(sheet.chords.contains("Dsus4"))
+        assertTrue(sheet.chords.contains("A7sus4"))
+        val contentLines = parseSheet(sheet.content)
+        assertTrue(contentLines.any { it.kind == SheetLineKind.SECTION && it.text == "Intro" })
+        assertTrue(contentLines.any { it.kind == SheetLineKind.CHORDS && it.text.contains("Em7") })
+        assertTrue(contentLines.any { it.kind == SheetLineKind.CHORDS && it.text.contains("(4x)") })
+    }
+
+    @Test
+    fun nombres_legibles_de_las_fuentes() {
+        assertEquals("free-chords.com", sourceDisplayName(SOURCE_FREE_CHORDS))
+        assertEquals("LaCuerda.net", sourceDisplayName(SOURCE_LACUERDA))
+        assertEquals("GuitareTab", sourceDisplayName(SOURCE_GUITARETAB))
+        assertEquals("ChordU", sourceDisplayName(SOURCE_CHORDU))
+        assertEquals("Hoja manual", sourceDisplayName(SOURCE_MANUAL))
     }
 }

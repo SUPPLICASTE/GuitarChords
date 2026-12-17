@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -67,6 +68,14 @@ fun SavedScreen(state: AppState) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Spacer(Modifier.size(10.dp))
+            Button(
+                onClick = state::exportSavedSongs,
+                enabled = state.savedCount > 0 && !state.exporting,
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text(if (state.exporting) "Exportando…" else "Exportar todas (MusicXML)")
+            }
             Spacer(Modifier.size(12.dp))
             OutlinedTextField(
                 value = filter,

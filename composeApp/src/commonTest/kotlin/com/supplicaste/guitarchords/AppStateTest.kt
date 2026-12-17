@@ -2,14 +2,20 @@ package com.supplicaste.guitarchords
 
 import com.supplicaste.guitarchords.data.ChordSheet
 import com.supplicaste.guitarchords.data.ChordsSource
+import com.supplicaste.guitarchords.data.HistorySong
 import com.supplicaste.guitarchords.data.ResolvedSearch
 import com.supplicaste.guitarchords.data.SOURCE_FREE_CHORDS
+import com.supplicaste.guitarchords.data.SOURCE_GUITARETAB
 import com.supplicaste.guitarchords.data.SOURCE_LACUERDA
+import com.supplicaste.guitarchords.data.SOURCE_MANUAL
 import com.supplicaste.guitarchords.data.SavedSong
+import com.supplicaste.guitarchords.data.SearchLogEntry
 import com.supplicaste.guitarchords.data.SongSearchResult
 import com.supplicaste.guitarchords.data.SongStorage
 import com.supplicaste.guitarchords.data.StoreData
+import com.supplicaste.guitarchords.platform.ExportFile
 import com.supplicaste.guitarchords.ui.AppState
+import com.supplicaste.guitarchords.ui.OpenSong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlin.test.Test
@@ -27,18 +33,21 @@ private class FakeSource(
     private val searchHits: List<SongSearchResult> = emptyList(),
     private val laCuerdaHits: List<SongSearchResult> = emptyList(),
     private val acordesWebHits: List<SongSearchResult> = emptyList(),
+    private val guitareTabHits: List<SongSearchResult> = emptyList(),
     private val chordUHits: List<SongSearchResult> = emptyList(),
     private val sheet: ChordSheet? = null,
     private val failLoading: Boolean = false,
+    private val resolved: ResolvedSearch? = null,
 ) : ChordsSource {
     var freeChordsCalls = 0
     var laCuerdaCalls = 0
     var acordesWebCalls = 0
+    var guitareTabCalls = 0
     var chordUCalls = 0
     var sheetLoads = 0
 
     override suspend fun resolveSearch(input: String): ResolvedSearch =
-        ResolvedSearch(phrases = listOf(input))
+        resolved ?: ResolvedSearch(phrases = listOf(input))
 
     override suspend fun search(query: String, limit: Int): List<SongSearchResult> {
         freeChordsCalls++
@@ -53,6 +62,11 @@ private class FakeSource(
     override suspend fun searchAcordesWeb(query: String, limit: Int): List<SongSearchResult> {
         acordesWebCalls++
         return acordesWebHits
+    }
+
+    override suspend fun searchGuitareTab(query: String, limit: Int): List<SongSearchResult> {
+        guitareTabCalls++
+        return guitareTabHits
     }
 
     override suspend fun searchChordU(query: String, limit: Int): List<SongSearchResult> {
@@ -93,12 +107,13 @@ private fun sampleResult(
     song: String = "Tristeza",
     artist: String = "Los Rivera",
     source: String = SOURCE_FREE_CHORDS,
+    url: String = "https://example.com/$tabId",
 ) = SongSearchResult(
     tabId = tabId,
     song = song,
     artist = artist,
     contentType = "chord",
-    url = "https://example.com/$tabId",
+    url = url,
     source = source,
 )
 
@@ -148,6 +163,7 @@ class AppStateTest {
         assertTrue(app.results.isEmpty())
         assertNotNull(app.error)
         assertTrue(app.error!!.contains("No hay versiones"))
+        assertTrue(app.error!!.contains("hoja manual"))
     }
 
     @Test
@@ -305,8 +321,173 @@ class AppStateTest {
         assertTrue(xml.contains("<score-partwise version=\"4.0\">"))
         assertTrue(xml.contains("<kind>major</kind>"))
         assertTrue(xml.contains("<kind text=\"m\">minor</kind>"))
-        assertTrue(xml.contains("<words>Cuando la noche cae sobre la ciudad</words>"))
+        assertTrue(xml.contains("<lyric number=\"1\"><syllabic>single</syllabic><text>Cuando</text></lyric>"))
+        assertTrue(xml.contains("<text>noche cae sobre la ciudad</text>"))
+        assertFalse(xml.contains("<words>"))
         assertEquals("Tristeza - Los Rivera.musicxml", app.currentMusicXmlFileName())
         assertFalse(app.exporting)
+    }
+
+    @Test
+    fun busca_en_guitaretab_cuando_las_demas_fuentes_fallan() {
+        val source = FakeSource(
+            guitareTabHits = listOf(
+                sampleResult(tabId = 0, source = SOURCE_GUITARETAB, url = "https://www.guitaretab.com/o/oasis/1.html"),
+            ),
+        )
+        val app = state(source)
+
+        app.search("tristeza")
+
+        assertEquals(1, app.results.size)
+        assertEquals(SOURCE_GUITARETAB, app.results.first().source)
+        assertEquals(1, source.freeChordsCalls)
+        assertEquals(1, source.laCuerdaCalls)
+        assertEquals(1, source.acordesWebCalls)
+        assertEquals(1, source.guitareTabCalls)
+        assertEquals(0, source.chordUCalls)
+    }
+
+    @Test
+    fun segunda_pasada_sin_filtro_si_la_estricta_no_encuentra() {
+        val resolved = ResolvedSearch(
+            phrases = listOf("Song Artist", "Song"),
+            songTitle = "Song",
+            artist = "Artist",
+            artistTokens = setOf("artist"),
+        )
+        val liveVersion = sampleResult(tabId = 2, song = "Song", artist = "Other Band")
+        val source = FakeSource(searchHits = listOf(liveVersion), resolved = resolved)
+        val app = state(source)
+
+        app.search("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+
+        assertEquals(listOf(liveVersion), app.results)
+        assertNull(app.error)
+        // La pasada estricta rechaza el artista: 2 frases; la relajada acierta
+        // en la primera frase. La espera final es un punto de corte prudente.
+        assertEquals(3, source.freeChordsCalls)
+    }
+
+    @Test
+    fun crea_hoja_manual_y_la_abre_guardada_sin_usar_la_red() {
+        val storage = MemoryStorage()
+        val source = FakeSource()
+        val app = state(source, storage)
+
+        assertFalse(app.createManualSong("", "Yo", "C  G\nHola"))
+        assertFalse(app.createManualSong("Título", "Yo", "   "))
+        assertTrue(app.createManualSong("Mi canción", "Yo mismo", "C  G\r\nHola mundo\r\n"))
+
+        val opened = assertNotNull(app.selected)
+        assertEquals(SOURCE_MANUAL, opened.result.source)
+        assertEquals(SOURCE_MANUAL, opened.sheet!!.source)
+        assertTrue(opened.lines.any { it.text.contains("C") })
+        assertEquals(1, app.savedCount)
+        val saved = storage.data.saved.first()
+        assertEquals(SOURCE_MANUAL, saved.source)
+        assertEquals("C  G\nHola mundo", saved.content)
+        assertEquals(1, saved.openCount)
+        assertEquals(0, source.sheetLoads)
+        assertTrue(app.isCurrentSaved())
+        assertTrue(app.historySongs.any { it.source == SOURCE_MANUAL })
+
+        val xml = assertNotNull(app.currentMusicXml())
+        assertTrue(xml.contains("<work-title>Mi canción</work-title>"))
+        assertTrue(xml.contains("<creator type=\"artist\">Yo mismo</creator>"))
+        assertTrue(xml.contains("Acordes de Hoja manual. Uso personal."))
+        assertFalse(xml.contains("manual:"))
+
+        app.closeSong()
+        app.openHistory(
+            HistorySong(
+                title = "Mi canción",
+                artist = "Yo mismo",
+                at = saved.lastOpenedAt,
+                tabId = 0,
+                url = saved.url,
+                saved = true,
+                source = SOURCE_MANUAL,
+            ),
+        )
+        assertNotNull(app.selected)
+        assertEquals(0, source.sheetLoads)
+    }
+
+    @Test
+    fun exporta_comparte_y_exporta_lote_con_dependencias_inyectadas() {
+        val savedCalls = mutableListOf<Pair<String, String>>()
+        val sharedCalls = mutableListOf<Pair<String, String>>()
+        val batchCalls = mutableListOf<List<ExportFile>>()
+        val storage = MemoryStorage()
+        val app = AppState(
+            scope = CoroutineScope(Dispatchers.Unconfined),
+            api = FakeSource(sheet = sampleSheet()),
+            store = storage,
+            saveXml = { name, content ->
+                savedCalls += name to content
+                "Guardada $name"
+            },
+            shareXml = { name, content ->
+                sharedCalls += name to content
+                "Compartida $name"
+            },
+            exportXmlBatch = { files ->
+                batchCalls += files
+                "Lote de ${files.size}"
+            },
+            canShare = true,
+        )
+        app.openSong(sampleResult())
+        app.transposeBy(2)
+
+        assertTrue(app.canShareMusicXml)
+        app.exportMusicXml()
+        assertEquals("Guardada Tristeza - Los Rivera.musicxml", app.message)
+        assertEquals(1, savedCalls.size)
+        assertEquals("Tristeza - Los Rivera.musicxml", savedCalls.first().first)
+        assertTrue(savedCalls.first().second.contains("<lyric"))
+        assertFalse(app.exporting)
+
+        app.shareMusicXml()
+        assertEquals("Compartida Tristeza - Los Rivera.musicxml", app.message)
+        assertEquals(1, sharedCalls.size)
+        assertFalse(app.exporting)
+
+        app.toggleSaveCurrent()
+        app.createManualSong("Otra", "Alguien", "D  A\nLetra")
+        app.exportSavedSongs()
+
+        assertEquals(1, batchCalls.size)
+        assertEquals(2, batchCalls.first().size)
+        assertEquals("Lote de 2", app.message)
+        assertTrue(batchCalls.first().any { it.fileName == "Tristeza - Los Rivera.musicxml" })
+        assertTrue(batchCalls.first().any { it.fileName == "Otra - Alguien.musicxml" })
+        assertFalse(app.exporting)
+    }
+
+    @Test
+    fun el_patron_y_el_compas_cambian_la_partitura() {
+        val app = state(FakeSource(sheet = sampleSheet()))
+        app.openSong(sampleResult())
+
+        val fourFour = assertNotNull(app.currentMusicXml())
+        assertTrue(fourFour.contains("<time><beats>4</beats><beat-type>4</beat-type></time>"))
+
+        // El patrón Vals pasa automáticamente a 3/4.
+        app.selectPickingPattern(3)
+        val threeFour = assertNotNull(app.currentMusicXml())
+        assertTrue(threeFour.contains("<time><beats>3</beats><beat-type>4</beat-type></time>"))
+        assertEquals(6, threeFour.substringAfter("<measure number=\"1\">").substringBefore("</measure>").split("<note>").size - 1)
+
+        // El compás manual manda sobre el automático.
+        app.setMusicXmlMeter(com.supplicaste.guitarchords.music.MusicXmlMeter.SIX_EIGHT)
+        val sixEight = assertNotNull(app.currentMusicXml())
+        assertTrue(sixEight.contains("<time><beats>6</beats><beat-type>8</beat-type></time>"))
+
+        // Al abrir otra canción se reinician patrón y compás.
+        app.openSong(sampleResult(tabId = 2))
+        assertEquals(0, app.pickingPatternIndex)
+        assertNull(app.musicXmlMeterOverride)
     }
 }

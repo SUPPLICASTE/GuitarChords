@@ -35,6 +35,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -53,8 +54,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.supplicaste.guitarchords.data.SOURCE_ACORDESWEB
 import com.supplicaste.guitarchords.data.SOURCE_CHORDU
+import com.supplicaste.guitarchords.data.SOURCE_GUITARETAB
 import com.supplicaste.guitarchords.data.SOURCE_LACUERDA
+import com.supplicaste.guitarchords.data.SOURCE_MANUAL
 import com.supplicaste.guitarchords.data.sourceDisplayName
+import com.supplicaste.guitarchords.music.MusicXmlMeter
 import com.supplicaste.guitarchords.music.STRUM_PATTERNS
 import com.supplicaste.guitarchords.music.SheetLine
 import com.supplicaste.guitarchords.music.SheetLineKind
@@ -76,7 +80,6 @@ import com.supplicaste.guitarchords.ui.theme.MonospaceStyle
 fun SongScreen(state: AppState, open: OpenSong) {
     val songKey = "${open.result.source}-${open.result.tabId}-${open.result.url}"
     var tabIndex by remember(songKey) { mutableStateOf(0) }
-    var patternIndex by remember(songKey) { mutableStateOf(0) }
     var zoomChord by remember(songKey) { mutableStateOf<String?>(null) }
     val plan = open.plan
 
@@ -169,14 +172,20 @@ fun SongScreen(state: AppState, open: OpenSong) {
                     open = open,
                     plan = plan,
                     exporting = state.exporting,
+                    canShare = state.canShareMusicXml,
+                    patternIndex = state.pickingPatternIndex,
+                    onPatternChange = state::selectPickingPattern,
+                    meterOverride = state.musicXmlMeterOverride,
+                    onMeterChange = state::setMusicXmlMeter,
                     onExport = state::exportMusicXml,
+                    onShare = state::shareMusicXml,
                 ) { zoomChord = it }
             } else {
                 PickingTab(
                     open = open,
                     plan = plan,
-                    patternIndex = patternIndex,
-                    onPatternChange = { patternIndex = it },
+                    patternIndex = state.pickingPatternIndex,
+                    onPatternChange = state::selectPickingPattern,
                 )
             }
         }
@@ -214,7 +223,13 @@ private fun ChordsTab(
     open: OpenSong,
     plan: SongPlan,
     exporting: Boolean,
+    canShare: Boolean,
+    patternIndex: Int,
+    onPatternChange: (Int) -> Unit,
+    meterOverride: MusicXmlMeter?,
+    onMeterChange: (MusicXmlMeter?) -> Unit,
     onExport: () -> Unit,
+    onShare: () -> Unit,
     onZoom: (String) -> Unit,
 ) {
     LazyColumn(
@@ -267,17 +282,82 @@ private fun ChordsTab(
             SectionCard(title = "Exportar partitura") {
                 Text(
                     text = "Guarda la canción en formato MusicXML (tablatura con acordes, " +
-                        "diagramas y letra) para abrirla en MuseScore, Guitar Pro, TuxGuitar " +
-                        "u otros programas de partituras.",
+                        "diagramas y letra alineada) para abrirla en MuseScore, Guitar Pro, " +
+                        "TuxGuitar u otros programas de partituras.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Button(
-                    onClick = onExport,
-                    enabled = !exporting,
-                    shape = RoundedCornerShape(14.dp),
+                val patterns = pickingPatterns(plan.instrument)
+                Text(
+                    text = "Patrón de punteo",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(if (exporting) "Exportando…" else "Exportar MusicXML")
+                    patterns.forEachIndexed { index, item ->
+                        FilterChip(
+                            selected = index == patternIndex.coerceIn(0, patterns.lastIndex),
+                            onClick = { onPatternChange(index) },
+                            label = { Text(item.name) },
+                        )
+                    }
+                }
+                Text(
+                    text = "Compás",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val meters = listOf(
+                        null to "Auto",
+                        MusicXmlMeter.FOUR_FOUR to "4/4",
+                        MusicXmlMeter.THREE_FOUR to "3/4",
+                        MusicXmlMeter.SIX_EIGHT to "6/8",
+                    )
+                    meters.forEach { (meter, label) ->
+                        FilterChip(
+                            selected = meterOverride == meter,
+                            onClick = { onMeterChange(meter) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                if (meterOverride == null) {
+                    Text(
+                        text = "Automático: 3/4 con el patrón Vals y 4/4 en el resto.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = onExport,
+                        enabled = !exporting,
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Text(if (exporting) "Exportando…" else "Exportar MusicXML")
+                    }
+                    if (canShare) {
+                        OutlinedButton(
+                            onClick = onShare,
+                            enabled = !exporting,
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Compartir")
+                        }
+                    }
                 }
             }
         }
@@ -401,22 +481,25 @@ private fun PickingTab(
             }
         }
 
-        item {
-            SectionCard(title = "Tablatura completa") {
-                Text(
-                    text = "La fuente de los acordes puede tener la tablatura y el riff exacto de esta versión.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Button(
-                    onClick = {
-                        val url = open.sheet?.url.orEmpty().ifBlank { open.result.url }
-                        if (url.isNotBlank()) openInBrowser(url)
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Abrir tablatura")
+        val sheetUrl = open.sheet?.url.orEmpty().ifBlank { open.result.url }
+        val tabUrl = sheetUrl.trim().takeIf {
+            it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
+        }
+        if (tabUrl != null) {
+            item {
+                SectionCard(title = "Tablatura completa") {
+                    Text(
+                        text = "La fuente de los acordes puede tener la tablatura y el riff exacto de esta versión.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Button(
+                        onClick = { openInBrowser(tabUrl) },
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Abrir tablatura")
+                    }
                 }
             }
         }
@@ -446,13 +529,21 @@ private fun SheetLineView(line: SheetLine) {
 
 @Composable
 private fun Attribution(open: OpenSong) {
-    val url = open.sheet?.url.orEmpty().ifBlank { open.result.url }
+    val rawUrl = open.sheet?.url.orEmpty().ifBlank { open.result.url }.trim()
+    val url = rawUrl.takeIf {
+        it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
+    }.orEmpty()
     val source = open.result.source.ifBlank { open.sheet?.source.orEmpty() }
     val note = when (source) {
         SOURCE_LACUERDA ->
             "Contenido publicado por la comunidad de LaCuerda.net. Úsalo para uso personal."
         SOURCE_ACORDESWEB ->
             "Contenido publicado por la comunidad de AcordesWeb. Úsalo para uso personal."
+        SOURCE_GUITARETAB ->
+            "Contenido publicado por la comunidad de GuitareTab. Úsalo para uso personal."
+        SOURCE_MANUAL ->
+            "Hoja manual guardada solo en este dispositivo. Puedes exportarla a MusicXML o " +
+                "compartirla cuando quieras."
         SOURCE_CHORDU ->
             "Acordes detectados automáticamente por ChordU a partir del vídeo de YouTube. " +
                 "Pueden variar respecto a la versión original."
